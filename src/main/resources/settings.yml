@@ -1,0 +1,161 @@
+# PluxLogin 2.1.0 主配置
+# 修改后使用 /pluxlogin reload；无效配置不会被应用。
+config-version: 1
+
+storage:
+  # sqlite 或 mysql
+  type: sqlite
+  revision: 1
+  sqlite:
+    path: "plugins/PluxLogin/data.db"
+  mysql:
+    host: 127.0.0.1
+    port: 3306
+    database: pluxlogin
+    username: root
+    password: ""
+    ssl: false
+    pool-size: 10
+    min-idle: 2
+    connection-timeout: 30000
+    idle-timeout: 600000
+    max-lifetime: 1800000
+
+async:
+  db-threads: 2
+  queue-capacity: 256
+  password-threads: 2
+  email-threads: 1
+  http-threads: 2
+
+auth:
+  timeouts:
+    login: 300
+    register: 300
+  login:
+    auto-login-duration: 7200
+  captcha:
+    enabled: true
+    length: 4
+    alpha-numeric: false
+    timeout: 120
+
+security:
+  max-wrong-password: 5
+  max-kick-count: 3
+  kick-commands:
+    - "ban %player% 踢出次数过多"
+  global-cooldown: 3
+  action-cooldown: 5
+  allowed-commands:
+    - login
+    - l
+    - register
+    - reg
+    - captcha
+    - mail
+    - mailc
+    - qq
+    - qqc
+    - mailzhpass
+    - qqzhpass
+    - resetpass
+    - 2fa
+    - 2fac
+
+password-policy:
+  min-length: 6
+  max-length: 32
+  pattern: "^[a-zA-Z0-9_!@#$%^&*]+$"
+  bcrypt-cost: 12
+
+totp:
+  enabled: true
+  issuer: PluxLogin
+  code-validity: 300
+  cooldown: 60
+
+bindings:
+  email:
+    enabled: false
+    host: smtp.qq.com
+    port: 465
+    username: ""
+    password: ""
+    from: ""
+    code-validity: 300
+    cooldown: 60
+  qq:
+    enabled: false
+    use-email: true
+    email-domain: qq.com
+    code-validity: 300
+    cooldown: 60
+  force-email:
+    enabled: false
+    timeout: 120
+
+anti-bot:
+  enabled: true
+  min-interval: 5000
+  max-fast-joins: 3
+  temp-ban-duration: 300
+
+display:
+  title:
+    enabled: true
+    interval: 3
+  actionbar:
+    enabled: true
+    interval: 1
+    captcha: "&e剩余时间: &6{time} &e| 请输入验证码"
+    register: "&e剩余时间: &6{time} &e| 请注册账号"
+    login: "&e剩余时间: &6{time} &e| 请登录"
+  titles:
+    captcha:
+      enabled: true
+      title: "&e请输入验证码"
+      subtitle: "&6使用 /captcha <验证码>"
+    register:
+      enabled: true
+      title: "&e请注册账号"
+      subtitle: "&6使用 /register <密码> <重复密码>"
+    login:
+      enabled: true
+      title: "&e请登录"
+      subtitle: "&6使用 /login <密码>"
+    login-success:
+      enabled: true
+      title: "&a登录成功"
+      subtitle: "&a欢迎回来！"
+    register-success:
+      enabled: true
+      title: "&a注册成功"
+      subtitle: "&a欢迎加入服务器！"
+  settings:
+    title-update-interval: 20
+    login-success-title-duration: 3
+    register-success-title-duration: 3
+
+gui:
+  enabled: true
+
+api:
+  enabled: false
+  bind-address: 127.0.0.1
+  port: 8701
+  secret: ""
+  # 空列表表示不发送 CORS 许可头；不要直接使用 * 配合公开监听地址。
+  allowed-origins: []
+  rate-limit: 120
+  legacy-enabled: false
+
+console:
+  enabled: false
+  bind-address: 127.0.0.1
+  port: 8702
+  session-minutes: 30
+  rate-limit: 30
+
+update-checker:
+  enabled: true

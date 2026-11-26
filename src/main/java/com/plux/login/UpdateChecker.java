@@ -1,95 +1,93 @@
 package com.plux.login;
 
+import com.plux.login.platform.PlatformScheduler;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.regex.Pattern;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.scheduler.BukkitRunnable;
 
 public class UpdateChecker {
+    private static final long CHECK_INTERVAL_TICKS = 72_000L;
     private final PluxLogin plugin;
     private final Pattern versionPattern = Pattern.compile("^\\d+\\.\\d+\\.\\d+$");
-    // 缓存最新版本号，避免每次玩家登录都发起一次 HTTP 请求
     private volatile String latestVersion;
+    private volatile PlatformScheduler.TaskHandle scheduledTask;
+    private volatile boolean running;
 
-    public UpdateChecker(PluxLogin plugin) {
-        this.plugin = plugin;
-    }
+    public UpdateChecker(PluxLogin plugin) { this.plugin = plugin; }
 
     public void start() {
-        if (!this.plugin.getConfigManager().isUpdateCheckerEnabled()) {
-            return;
-        }
-        this.checkForUpdates();
-        int interval = 72000;
-        new BukkitRunnable(){
+        if (!plugin.getConfigManager().isUpdateCheckerEnabled() || running) return;
+        running = true;
+        schedule(20L);
+    }
 
-            public void run() {
-                UpdateChecker.this.checkForUpdates();
-            }
-        }.runTaskTimerAsynchronously((Plugin)this.plugin, (long)interval, (long)interval);
+    public void stop() {
+        running = false;
+        PlatformScheduler.TaskHandle task = scheduledTask;
+        if (task != null) { task.cancel(); scheduledTask = null; }
+    }
+
+    private void schedule(long delay) {
+        if (!running) return;
+        scheduledTask = plugin.getPlatformScheduler().runGlobalLater(() -> {
+            if (!running) return;
+            plugin.getAsyncExecutor().http(() -> { checkForUpdates(); return null; });
+            schedule(CHECK_INTERVAL_TICKS);
+        }, delay);
     }
 
     public void checkForUpdates() {
         try {
-            String currentVersion = this.plugin.getVersion();
-            String latestVersion = this.fetchLatestVersion();
-            if (latestVersion != null) {
-                this.latestVersion = latestVersion;
+            String currentVersion = plugin.getVersion();
+            String latest = fetchLatestVersion();
+            if (latest != null) latestVersion = latest;
+            if (latest != null && isNewerVersion(latest, currentVersion)) {
+                plugin.getLogger().info("============== PluxLogin ==============");
+                plugin.getLogger().info("检测到有新版本可用，当前使用版本: " + currentVersion + "，最新版本: " + latest);
+                plugin.getLogger().info("请前往 MineBBS 或项目发布页下载");
+                plugin.getLogger().info("===================================");
+                sendUpdateNotificationToAdmins(currentVersion, latest);
             }
-            if (latestVersion != null && this.isNewerVersion(latestVersion, currentVersion)) {
-                this.plugin.getLogger().info("============== PluxLogin ==============");
-                this.plugin.getLogger().info("检测到有新版本可用，当前使用版本: " + currentVersion + "，最新版本: " + latestVersion);
-                this.plugin.getLogger().info("请前往Minebbs.com/icecloudplux.github.io进行下载");
-                this.plugin.getLogger().info("===================================");
-                this.sendUpdateNotificationToAdmins(currentVersion, latestVersion);
-            }
-        }
-        catch (Exception e) {
-            this.plugin.getLogger().warning("\u68c0\u67e5\u66f4\u65b0\u65f6\u51fa\u9519: " + e.getMessage());
+        } catch (Exception error) {
+            plugin.getLogger().warning("检查更新时出错: " + error.getMessage());
         }
     }
 
     public void sendUpdateNotificationToAdmins(String currentVersion, String latestVersion) {
-        // 本方法可能从异步定时器调起，玩家消息发送需回到主线程，避免跨线程操作实体
-        this.plugin.getServer().getScheduler().runTask((Plugin) this.plugin, () -> {
-            for (Player player : this.plugin.getServer().getOnlinePlayers()) {
-                if (!player.hasPermission("pluxlogin.admin")) continue;
-                player.sendMessage("============== PluxLogin ==============");
-                player.sendMessage("§e检测到有新版本可用，当前使用版本: §a" + currentVersion + "§e，最新版本: §a" + latestVersion);
-                player.sendMessage("§e请前往Minebbs.com/icecloudplux.github.io进行下载");
-                player.sendMessage("===================================");
+        plugin.getPlatformScheduler().runGlobal(() -> {
+            for (Player online : new ArrayList<>(plugin.getServer().getOnlinePlayers())) {
+                plugin.getPlatformScheduler().runAtPlayer(online, () -> notify(online, currentVersion, latestVersion));
             }
         });
     }
 
     public void notifyAdminOnLogin(Player player, String currentVersion, String latestVersion) {
-        if (latestVersion == null || !this.isNewerVersion(latestVersion, currentVersion)) return;
-        // 版本判断在异步线程完成，真正的消息发送回到主线程
-        this.plugin.getServer().getScheduler().runTask((Plugin) this.plugin, () -> {
-            if (!player.isOnline() || !player.hasPermission("pluxlogin.admin")) return;
-            player.sendMessage("============== PluxLogin ==============");
-            player.sendMessage("§e检测到有新版本可用，当前使用版本: §a" + currentVersion + "§e，最新版本: §a" + latestVersion);
-            player.sendMessage("§e请前往Minebbs.com/icecloudplux.github.io进行下载");
-            player.sendMessage("===================================");
-        });
+        if (latestVersion == null || !isNewerVersion(latestVersion, currentVersion)) return;
+        plugin.getPlatformScheduler().runAtPlayer(player, () -> notify(player, currentVersion, latestVersion));
     }
 
-    public String getLatestVersion() {
-        return this.latestVersion;
+    private void notify(Player player, String currentVersion, String latestVersion) {
+        if (!player.isOnline() || !player.hasPermission("pluxlogin.admin")) return;
+        player.sendMessage("============== PluxLogin ==============");
+        player.sendMessage("§e检测到新版本，当前: §a" + currentVersion + "§e，最新: §a" + latestVersion);
+        player.sendMessage("§e请前往 MineBBS 或项目发布页下载");
+        player.sendMessage("===================================");
     }
+
+    public String getLatestVersion() { return latestVersion; }
 
     public String fetchLatestVersion() {
         HttpURLConnection connection = null;
         try {
             URL url = new URL("https://gitee.com/cllupdate/pluginupdate/raw/master/lcloginversion.txt");
             connection = (HttpURLConnection) url.openConnection();
-            connection.setConnectTimeout(10000);
-            connection.setReadTimeout(10000);
+            connection.setConnectTimeout(10_000);
+            connection.setReadTimeout(10_000);
             connection.setRequestMethod("GET");
             connection.setRequestProperty("User-Agent", "PluxLogin-UpdateChecker");
             connection.setRequestProperty("Accept", "text/plain");
@@ -99,20 +97,14 @@ public class UpdateChecker {
                 try (BufferedReader reader = new BufferedReader(
                         new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
                     String line = reader.readLine();
-                    version = (line == null) ? null : line.trim();
+                    version = line == null ? null : line.trim();
                 }
-                if (version != null && this.versionPattern.matcher(version).matches()) {
-                    return version;
-                }
-                this.plugin.getLogger().warning("\u7248\u672c\u53f7\u683c\u5f0f\u4e0d\u6b63\u786e: " + version);
-            } else {
-                this.plugin.getLogger().warning("\u66f4\u65b0\u68c0\u67e5\u5931\u8d25\uff0c\u54cd\u5e94\u7801: " + responseCode);
-            }
-        }
-        catch (Exception e) {
-            this.plugin.getLogger().warning("\u83b7\u53d6\u6700\u65b0\u7248\u672c\u65f6\u51fa\u9519: " + e.getMessage());
-        }
-        finally {
+                if (version != null && versionPattern.matcher(version).matches()) return version;
+                plugin.getLogger().warning("版本号格式不正确: " + version);
+            } else plugin.getLogger().warning("更新检查失败，响应码: " + responseCode);
+        } catch (Exception error) {
+            plugin.getLogger().warning("获取最新版本时出错: " + error.getMessage());
+        } finally {
             if (connection != null) connection.disconnect();
         }
         return null;
@@ -124,22 +116,13 @@ public class UpdateChecker {
             String[] currentParts = currentVersion.split("\\.");
             int i = 0;
             while (true) {
-                if (i >= Math.max(latestParts.length, currentParts.length)) {
-                    return false;
-                }
+                if (i >= Math.max(latestParts.length, currentParts.length)) return false;
                 int latest = i < latestParts.length ? Integer.parseInt(latestParts[i]) : 0;
                 int current = i < currentParts.length ? Integer.parseInt(currentParts[i]) : 0;
-                if (latest > current) {
-                    return true;
-                }
-                if (latest < current) {
-                    return false;
-                }
-                ++i;
+                if (latest > current) return true;
+                if (latest < current) return false;
+                i++;
             }
-        }
-        catch (NumberFormatException e) {
-            return false;
-        }
+        } catch (NumberFormatException error) { return false; }
     }
 }

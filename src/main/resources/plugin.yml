@@ -1,5 +1,5 @@
 name: PluxLogin
-version: '2.0.3'
+version: '2.1.0'
 main: com.plux.login.PluxLogin
 api-version: '1.13'
 author: aya_xzer21145
@@ -49,6 +49,9 @@ commands:
   qqzhpass:
     description: 通过QQ重置密码
     usage: /qqzhpass
+  resetpass:
+    description: 使用一次性验证码完成密码重置
+    usage: /resetpass <验证码> <新密码> <重复密码>
   changepass:
     description: 修改密码
     usage: /changepass <原密码> <新密码>
@@ -63,7 +66,7 @@ commands:
     aliases: [cq]
   pluxlogin:
     description: PluxLogin 主命令
-    usage: /pluxlogin <help|reload|update|version|gui>
+    usage: /pluxlogin <help|reload|update|version|gui|import|console>
   2fa:
     description: 管理双因素认证
     usage: /2fa <on|off>

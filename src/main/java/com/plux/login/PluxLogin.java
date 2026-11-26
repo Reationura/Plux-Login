@@ -2,18 +2,29 @@ package com.plux.login;
 
 import com.plux.login.adapter.NMSAdapter;
 import com.plux.login.adapter.NMSAdapterFactory;
+import com.plux.login.audit.AuditLogger;
+import com.plux.login.auth.AuthenticationService;
+import com.plux.login.auth.BindingService;
+import com.plux.login.auth.AdminService;
+import com.plux.login.gui.GuiManager;
+import com.plux.login.importer.authme.AuthMeImportService;
+import com.plux.login.importer.authme.AuthMeImportJobs;
+import com.plux.login.platform.PlatformScheduler;
+import com.plux.login.security.FieldEncryptionService;
+import com.plux.login.security.KeyManager;
+import com.plux.login.security.PasswordService;
+import com.plux.login.storage.AsyncDatabaseExecutor;
+import com.plux.login.web.console.LocalWebConsole;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
-import org.bukkit.plugin.Plugin;
-import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public class PluxLogin extends JavaPlugin {
-
     private ConfigManager configManager;
     private DatabaseManager databaseManager;
     private CaptchaManager captchaManager;
@@ -23,375 +34,194 @@ public class PluxLogin extends JavaPlugin {
     private CommandHandler commandHandler;
     private UpdateChecker updateChecker;
     private WebApiServer webApiServer;
+    private LocalWebConsole localWebConsole;
     private NMSAdapter nmsAdapter;
+    private PlatformScheduler platformScheduler;
+    private AsyncDatabaseExecutor asyncExecutor;
+    private KeyManager keyManager;
+    private FieldEncryptionService encryptionService;
+    private PasswordService passwordService;
+    private AuthenticationService authenticationService;
+    private BindingService bindingService;
+    private AdminService adminService;
+    private AuthMeImportService authMeImportService;
+    private AuthMeImportJobs authMeImportJobs;
+    private GuiManager guiManager;
+    private AuditLogger auditLogger;
+    private volatile boolean ready;
 
-    // 会话数据 - 全部使用 ConcurrentHashMap 保证线程安全
     private final Map<UUID, PlayerSession> playerSessions = new ConcurrentHashMap<>();
-    private final Map<UUID, PendingBinding> pendingEmailBindings = new ConcurrentHashMap<>();
-    private final Map<UUID, PendingBinding> pendingQQBindings = new ConcurrentHashMap<>();
-    private final Map<UUID, Integer> wrongPasswordCount = new ConcurrentHashMap<>();
-    private final Map<UUID, Integer> kickCount = new ConcurrentHashMap<>();
-    private final Map<UUID, PasswordResetVerification> pendingPasswordResets = new ConcurrentHashMap<>();
-    private final Map<UUID, Long> joinTimestamps = new ConcurrentHashMap<>();
-    private final Map<UUID, Integer> fastJoinCount = new ConcurrentHashMap<>();
-    private final Map<UUID, Long> tempBannedUntil = new ConcurrentHashMap<>();
-    private final Map<UUID, Long> lastActionTimestamps = new ConcurrentHashMap<>();
-    private final Map<UUID, Long> pendingTOTPVerifications = new ConcurrentHashMap<>();
 
     @Override
     public void onEnable() {
-        saveDefaultConfig();
-        configManager = new ConfigManager(this);
-        configManager.loadConfig();
+        try {
+            configManager = new ConfigManager(this);
+            configManager.loadConfig();
+            nmsAdapter = NMSAdapterFactory.createAdapter(getLogger());
+            platformScheduler = new PlatformScheduler(this);
+            asyncExecutor = new AsyncDatabaseExecutor(
+                    configManager.getAsyncDbThreads(), configManager.getAsyncQueueCapacity(),
+                    configManager.getAsyncPasswordThreads(), configManager.getAsyncEmailThreads(),
+                    configManager.getAsyncHttpThreads(), getLogger());
+            keyManager = new KeyManager(getDataFolder());
+            keyManager.loadOrCreate();
+            encryptionService = new FieldEncryptionService(keyManager);
+            passwordService = new PasswordService(configManager.getBcryptCost());
+            auditLogger = new AuditLogger(getDataFolder());
 
-        nmsAdapter = NMSAdapterFactory.createAdapter(getLogger());
+            databaseManager = new DatabaseManager(this);
+            databaseManager.initialize();
+            captchaManager = new CaptchaManager(this);
+            emailManager = new EmailManager(this);
+            totpManager = new TOTPManager();
+            authenticationService = new AuthenticationService(this);
+            bindingService = new BindingService(this);
+            adminService = new AdminService(this);
+            authMeImportService = new AuthMeImportService(this);
+            authMeImportJobs = new AuthMeImportJobs(this);
+            guiManager = new GuiManager(this);
 
-        databaseManager = new DatabaseManager(this);
-        databaseManager.initialize();
+            playerListener = new PlayerListener(this);
+            getServer().getPluginManager().registerEvents((Listener) playerListener, this);
+            getServer().getPluginManager().registerEvents(guiManager, this);
+            commandHandler = new CommandHandler(this);
+            commandHandler.registerCommands();
 
-        captchaManager = new CaptchaManager(this);
-        emailManager = new EmailManager(this);
-        totpManager = new TOTPManager();
-
-        playerListener = new PlayerListener(this);
-        getServer().getPluginManager().registerEvents((Listener) playerListener, (Plugin) this);
-
-        commandHandler = new CommandHandler(this);
-        commandHandler.registerCommands();
-
-        updateChecker = new UpdateChecker(this);
-        updateChecker.start();
-
-        // 启动 Web API 服务（如果启用）
-        if (configManager.isWebApiEnabled()) {
-            webApiServer = new WebApiServer(this);
-            webApiServer.start();
+            if (configManager.isWebApiEnabled()) {
+                webApiServer = new WebApiServer(this);
+                webApiServer.start();
+            }
+            if (configManager.isConsoleEnabled()) {
+                localWebConsole = new LocalWebConsole(this);
+                localWebConsole.start();
+            }
+            updateChecker = new UpdateChecker(this);
+            updateChecker.start();
+            ready = true;
+            printStartupSummary();
+        } catch (Throwable error) {
+            ready = false;
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "PluxLogin 安全初始化失败，插件将停止启用。原配置、数据库和密钥不会被自动覆盖。", error);
+            getServer().getPluginManager().disablePlugin(this);
         }
-
-        String enableMessage = configManager.getPluginEnableMessage().replace("{version}", getVersion());
-        getLogger().info(Utils.translateColorCodes(enableMessage));
     }
+
+    private void printStartupSummary() {
+        getLogger().info("============================================================");
+        getLogger().info("  PluxLogin v" + getVersion() + " | 安全认证服务已就绪");
+        getLogger().info("  服务端: " + getServer().getVersion());
+        getLogger().info("  Java: " + System.getProperty("java.version") + " | 调度: "
+                + (platformScheduler.isFolia() ? "Folia Region" : "Bukkit"));
+        getLogger().info("  数据库: " + (databaseManager.isMySQL() ? "MySQL" : "SQLite")
+                + " | 字段加密: AES-256-GCM | 密钥ID: " + keyManager.getKeyId());
+        getLogger().info("  异步: DB=" + configManager.getAsyncDbThreads() + ", Password="
+                + configManager.getAsyncPasswordThreads() + ", HTTP=" + configManager.getAsyncHttpThreads()
+                + " | 队列容量=" + configManager.getAsyncQueueCapacity());
+        getLogger().info("  GUI=" + state(configManager.isGuiEnabled()) + " | REST API="
+                + state(webApiServer != null && webApiServer.isRunning())
+                + " | 本地控制台=" + state(localWebConsole != null && localWebConsole.isRunning()));
+        getLogger().info("  请将 security/keys.yml 与数据库一起离线备份；勿将密钥提交到版本库。");
+        getLogger().info("============================================================");
+    }
+
+    private String state(boolean enabled) { return enabled ? "启用" : "停用"; }
 
     @Override
     public void onDisable() {
-        // 停止 Web API
-        if (webApiServer != null) {
-            webApiServer.stop();
-        }
-
-        if (databaseManager != null) {
-            databaseManager.close();
-        }
-
-        // 一次性清理所有缓存
+        ready = false;
+        if (localWebConsole != null) localWebConsole.stop();
+        if (webApiServer != null) webApiServer.stop();
+        if (updateChecker != null) updateChecker.stop();
+        for (PlayerSession session : playerSessions.values()) session.cancelTasks();
         playerSessions.clear();
-        pendingEmailBindings.clear();
-        pendingQQBindings.clear();
-        wrongPasswordCount.clear();
-        kickCount.clear();
-        pendingPasswordResets.clear();
-        joinTimestamps.clear();
-        fastJoinCount.clear();
-        tempBannedUntil.clear();
-        lastActionTimestamps.clear();
-        pendingTOTPVerifications.clear();
-
-        if (configManager != null) {
-            getLogger().info(Utils.translateColorCodes(configManager.getPluginDisableMessage()));
-        }
+        if (configManager != null) configManager.cancelWelcomeTask();
+        if (asyncExecutor != null) asyncExecutor.shutdown();
+        if (databaseManager != null) databaseManager.close();
+        if (auditLogger != null) auditLogger.close();
+        if (configManager != null) getLogger().info(configManager.getPluginDisableMessage());
     }
 
-    // ========== Session 管理 ==========
-
-    public PlayerSession getPlayerSession(UUID uuid) {
-        return playerSessions.get(uuid);
-    }
-
-    public void createPlayerSession(UUID uuid, PlayerSession session) {
-        playerSessions.put(uuid, session);
-    }
-
-    public void setPlayerSession(UUID uuid, PlayerSession session) {
-        playerSessions.put(uuid, session);
-    }
-
-    public void removePlayerSession(UUID uuid) {
-        playerSessions.remove(uuid);
-    }
-
-    // ========== 邮箱绑定待验证 ==========
-
-    public PendingBinding getPendingEmailBinding(UUID uuid) {
-        return pendingEmailBindings.get(uuid);
-    }
-
-    public void createPendingEmailBinding(UUID uuid, PendingBinding binding) {
-        pendingEmailBindings.put(uuid, binding);
-    }
-
-    public void removePendingEmailBinding(UUID uuid) {
-        pendingEmailBindings.remove(uuid);
-    }
-
-    // ========== QQ 绑定待验证 ==========
-
-    public PendingBinding getPendingQQBinding(UUID uuid) {
-        return pendingQQBindings.get(uuid);
-    }
-
-    public void createPendingQQBinding(UUID uuid, PendingBinding binding) {
-        pendingQQBindings.put(uuid, binding);
-    }
-
-    public void removePendingQQBinding(UUID uuid) {
-        pendingQQBindings.remove(uuid);
-    }
-
-    // ========== 密码错误计数 ==========
-
-    public int getWrongPasswordCount(UUID uuid) {
-        return wrongPasswordCount.getOrDefault(uuid, 0);
-    }
-
-    public void incrementWrongPasswordCount(UUID uuid) {
-        wrongPasswordCount.merge(uuid, 1, Integer::sum);
-    }
-
-    public void resetWrongPasswordCount(UUID uuid) {
-        wrongPasswordCount.remove(uuid);
-    }
-
-    // ========== 踢出计数 ==========
-
-    public int getKickCount(UUID uuid) {
-        return kickCount.getOrDefault(uuid, 0);
-    }
-
-    public void incrementKickCount(UUID uuid) {
-        kickCount.merge(uuid, 1, Integer::sum);
-    }
-
-    public void resetKickCount(UUID uuid) {
-        kickCount.remove(uuid);
-    }
+    public boolean isReady() { return ready; }
+    public PlayerSession getPlayerSession(UUID uuid) { return playerSessions.get(uuid); }
+    public void setPlayerSession(UUID uuid, PlayerSession session) { playerSessions.put(uuid, session); }
+    public void removePlayerSession(UUID uuid) { playerSessions.remove(uuid); }
+    public Map<UUID, PlayerSession> getPlayerSessions() { return playerSessions; }
 
     public void executeKickCommands(String playerName) {
-        for (String cmd : configManager.getKickCommands()) {
-            // 同时支持 {player} 与 %player% 两种占位符写法
-            String formattedCmd = cmd.replace("{player}", playerName).replace("%player%", playerName);
-            getServer().dispatchCommand((CommandSender) getServer().getConsoleSender(), formattedCmd);
-        }
+        platformScheduler.runGlobal(() -> {
+            for (String command : configManager.getKickCommands()) {
+                String formatted = command.replace("{player}", playerName).replace("%player%", playerName);
+                getServer().dispatchCommand((CommandSender) getServer().getConsoleSender(), formatted);
+            }
+        });
     }
-
-    // ========== 密码重置待验证 ==========
-
-    public PasswordResetVerification getPendingPasswordReset(UUID uuid) {
-        return pendingPasswordResets.get(uuid);
-    }
-
-    public void createPendingPasswordReset(UUID uuid, PasswordResetVerification verification) {
-        pendingPasswordResets.put(uuid, verification);
-    }
-
-    public void removePendingPasswordReset(UUID uuid) {
-        pendingPasswordResets.remove(uuid);
-    }
-
-    // ========== 快速加入检测 / 临时封禁 ==========
-
-    public boolean isTempBanned(UUID uuid) {
-        Long bannedUntil = tempBannedUntil.get(uuid);
-        if (bannedUntil == null) return false;
-        if (System.currentTimeMillis() > bannedUntil) {
-            tempBannedUntil.remove(uuid);
-            return false;
-        }
-        return true;
-    }
-
-    public Long getTempBannedUntil(UUID uuid) { return tempBannedUntil.get(uuid); }
-
-    public void setTempBannedUntil(UUID uuid, long time) { tempBannedUntil.put(uuid, time); }
-
-    public String getTempBanRemainingTime(UUID uuid) {
-        Long bannedUntil = tempBannedUntil.get(uuid);
-        if (bannedUntil == null) return "0";
-        long remaining = (bannedUntil - System.currentTimeMillis()) / 1000L;
-        return remaining > 0L ? String.valueOf(remaining) : "0";
-    }
-
-    public Long getJoinTimestamp(UUID uuid) { return joinTimestamps.get(uuid); }
-
-    public void setJoinTimestamp(UUID uuid, long time) { joinTimestamps.put(uuid, time); }
-
-    public int getFastJoinCount(UUID uuid) { return fastJoinCount.getOrDefault(uuid, 0); }
-
-    public int incrementFastJoinCount(UUID uuid) { return fastJoinCount.merge(uuid, 1, Integer::sum); }
-
-    public void resetFastJoinCount(UUID uuid) { fastJoinCount.remove(uuid); }
-
-    public void resetJoinTimestamp(UUID uuid) {
-        joinTimestamps.remove(uuid);
-        fastJoinCount.remove(uuid);
-    }
-
-    // ========== 全局操作冷却 ==========
-
-    public void removeLastActionTimestamp(UUID uuid) { lastActionTimestamps.remove(uuid); }
-
-    public boolean canPerformAction(UUID uuid) {
-        Long lastAction = lastActionTimestamps.get(uuid);
-        long now = System.currentTimeMillis();
-        int cooldown = configManager.getGlobalActionCooldown();
-        if (lastAction != null && now - lastAction < (long) cooldown * 1000L) {
-            return false;
-        }
-        lastActionTimestamps.put(uuid, now);
-        return true;
-    }
-
-    public int getActionCooldownRemaining(UUID uuid) {
-        Long lastAction = lastActionTimestamps.get(uuid);
-        if (lastAction == null) return 0;
-        long remaining = ((long) configManager.getGlobalActionCooldown() * 1000L - (System.currentTimeMillis() - lastAction)) / 1000L;
-        return remaining > 0L ? (int) remaining : 0;
-    }
-
-    // ========== TOTP/2FA 验证 ==========
-
-    public boolean isPendingTOTPVerification(UUID uuid) {
-        return pendingTOTPVerifications.containsKey(uuid);
-    }
-
-    public void setPendingTOTPVerification(UUID uuid) {
-        pendingTOTPVerifications.put(uuid, System.currentTimeMillis());
-    }
-
-    public void removePendingTOTPVerification(UUID uuid) {
-        pendingTOTPVerifications.remove(uuid);
-    }
-
-    // ========== 强制绑定邮箱检查 ==========
-
-    public boolean isForceEmailEnabled() {
-        return configManager.isForceEmailEnabled();
-    }
-
-    public boolean shouldForceEmailBind(PlayerData playerData) {
-        return configManager.isForceEmailEnabled()
-                && (playerData.getEmail() == null || playerData.getEmail().isEmpty());
-    }
-
-    // ========== Getter ==========
 
     public ConfigManager getConfigManager() { return configManager; }
     public DatabaseManager getDatabaseManager() { return databaseManager; }
     public CaptchaManager getCaptchaManager() { return captchaManager; }
     public EmailManager getEmailManager() { return emailManager; }
     public TOTPManager getTOTPManager() { return totpManager; }
+    public PlayerListener getPlayerListener() { return playerListener; }
     public NMSAdapter getNMSAdapter() { return nmsAdapter; }
     public UpdateChecker getUpdateChecker() { return updateChecker; }
     public WebApiServer getWebApiServer() { return webApiServer; }
-
+    public LocalWebConsole getLocalWebConsole() { return localWebConsole; }
+    public PlatformScheduler getPlatformScheduler() { return platformScheduler; }
+    public AsyncDatabaseExecutor getAsyncExecutor() { return asyncExecutor; }
+    public FieldEncryptionService getEncryptionService() { return encryptionService; }
+    public PasswordService getPasswordService() { return passwordService; }
+    public AuthenticationService getAuthenticationService() { return authenticationService; }
+    public BindingService getBindingService() { return bindingService; }
+    public AdminService getAdminService() { return adminService; }
+    public AuthMeImportService getAuthMeImportService() { return authMeImportService; }
+    public AuthMeImportJobs getAuthMeImportJobs() { return authMeImportJobs; }
+    public GuiManager getGuiManager() { return guiManager; }
+    public AuditLogger getAuditLogger() { return auditLogger; }
     public String getVersion() { return getDescription().getVersion(); }
 
-    public java.util.List<String> getAllowedCommands() { return configManager.getAllowedCommands(); }
-
-    // ========== 内部数据类 ==========
-
-    public static class PasswordResetVerification {
-        private final String type;
-        private final String value;
-        private final String code;
-        private final long timestamp;
-
-        public PasswordResetVerification(String type, String value, String code) {
-            this.type = type;
-            this.value = value;
-            this.code = code;
-            this.timestamp = System.currentTimeMillis();
-        }
-
-        public String getType() { return type; }
-        public String getValue() { return value; }
-        public String getCode() { return code; }
-        public long getTimestamp() { return timestamp; }
-
-        public boolean isExpired(long validityTime) {
-            return System.currentTimeMillis() - timestamp > validityTime * 1000L;
-        }
-    }
-
-    public static class PendingBinding {
-        private final String value;
-        private final String code;
-        private final long timestamp;
-
-        public PendingBinding(String value, String code) {
-            this.value = value;
-            this.code = code;
-            this.timestamp = System.currentTimeMillis();
-        }
-
-        public String getValue() { return value; }
-        public String getCode() { return code; }
-        public long getTimestamp() { return timestamp; }
-    }
-
-    public static class PlayerSession {
+    public static final class PlayerSession {
         private final UUID uuid;
         private final String playerName;
-        private final long joinTime;
-        private volatile boolean loggedIn;
+        private final long joinTime = System.currentTimeMillis();
+        private final AtomicLong epoch = new AtomicLong();
+        private volatile SessionState state = SessionState.LOADING;
         private volatile boolean captchaVerified;
-        private volatile SessionState state;
-        private int titleTaskId = -1;
-        private int actionbarTaskId = -1;
+        private volatile long deadline;
         private volatile int remainingTime;
+        private volatile PlatformScheduler.TaskHandle promptTask;
+        private volatile long lastTitleSecond = Long.MIN_VALUE;
+        private volatile long lastActionbarSecond = Long.MIN_VALUE;
 
-        public PlayerSession(UUID uuid, String playerName) {
-            this.uuid = uuid;
-            this.playerName = playerName;
-            this.joinTime = System.currentTimeMillis();
-            this.loggedIn = false;
-            this.captchaVerified = false;
-            this.state = SessionState.CAPTCHA;
-            this.remainingTime = 0;
-        }
-
+        public PlayerSession(UUID uuid, String playerName) { this.uuid = uuid; this.playerName = playerName; }
         public UUID getUuid() { return uuid; }
         public String getPlayerName() { return playerName; }
         public long getJoinTime() { return joinTime; }
-        public boolean isLoggedIn() { return loggedIn; }
-        public void setLoggedIn(boolean loggedIn) { this.loggedIn = loggedIn; }
+        public boolean isLoggedIn() { return state == SessionState.AUTHENTICATED; }
+        public void setLoggedIn(boolean loggedIn) { state = loggedIn ? SessionState.AUTHENTICATED : SessionState.LOGIN; }
         public boolean isCaptchaVerified() { return captchaVerified; }
-        public void setCaptchaVerified(boolean captchaVerified) { this.captchaVerified = captchaVerified; }
+        public void setCaptchaVerified(boolean value) { captchaVerified = value; }
         public SessionState getState() { return state; }
         public void setState(SessionState state) { this.state = state; }
-        public int getTitleTaskId() { return titleTaskId; }
-        public void setTitleTaskId(int taskId) { this.titleTaskId = taskId; }
-        public int getActionbarTaskId() { return actionbarTaskId; }
-        public void setActionbarTaskId(int taskId) { this.actionbarTaskId = taskId; }
+        public long getEpoch() { return epoch.get(); }
+        public long nextEpoch() { cancelTasks(); return epoch.incrementAndGet(); }
+        public long getDeadline() { return deadline; }
+        public void setDeadline(long deadline) { this.deadline = deadline; }
         public int getRemainingTime() { return remainingTime; }
-        public void setRemainingTime(int remainingTime) { this.remainingTime = remainingTime; }
-
-        public void cancelTasks(Plugin plugin) {
-            if (titleTaskId > 0) {
-                plugin.getServer().getScheduler().cancelTask(titleTaskId);
-                titleTaskId = -1;
-            }
-            if (actionbarTaskId > 0) {
-                plugin.getServer().getScheduler().cancelTask(actionbarTaskId);
-                actionbarTaskId = -1;
-            }
+        public void setRemainingTime(int value) { remainingTime = value; }
+        public PlatformScheduler.TaskHandle getPromptTask() { return promptTask; }
+        public void setPromptTask(PlatformScheduler.TaskHandle task) { promptTask = task; }
+        public long getLastTitleSecond() { return lastTitleSecond; }
+        public void setLastTitleSecond(long value) { lastTitleSecond = value; }
+        public long getLastActionbarSecond() { return lastActionbarSecond; }
+        public void setLastActionbarSecond(long value) { lastActionbarSecond = value; }
+        public synchronized void cancelTasks() {
+            if (promptTask != null) { promptTask.cancel(); promptTask = null; }
         }
     }
 
     public enum SessionState {
-        CAPTCHA,
-        REGISTER,
-        LOGIN,
-        FORCE_EMAIL,   // 强制绑定邮箱状态
-        TOTP_VERIFY     // 2FA 验证状态
+        LOADING, CAPTCHA, REGISTER, LOGIN, AUTHENTICATING,
+        TOTP_VERIFY, FORCE_EMAIL, AUTHENTICATED, LOCKED
     }
 }
