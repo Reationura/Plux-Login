@@ -1,4 +1,4 @@
-# PluxLogin 2.1.1 主配置
+# PluxLogin 2.1.2 主配置
 # 修改后使用 /pluxlogin reload；无效配置不会被应用。
 config-version: 1
 

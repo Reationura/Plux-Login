@@ -48,7 +48,7 @@ public final class LocalWebConsole {
         if (running) return;
         File credentials = credentialsFile(plugin);
         if (!credentials.isFile()) {
-            plugin.getLogger().warning("本地控制台尚未初始化，HTTP 服务未启动。请执行 /pluxlogin console setup 后重启插件。");
+            plugin.getLogger().warning("本地控制台尚未初始化，HTTP 服务未启动。请在服务端控制台执行 /pluxlogin console setup 生成凭据（生成后自动启动）。");
             return;
         }
         String bind = plugin.getConfigManager().getConsoleBindAddress();
@@ -91,7 +91,17 @@ public final class LocalWebConsole {
             yaml.set("passwordHash", plugin.getPasswordService().hash(password));
             yaml.set("updatedAt", System.currentTimeMillis());
             saveAtomic(yaml, file);
-            if (plugin.getLocalWebConsole() != null) plugin.getLocalWebConsole().sessions.clear();
+            LocalWebConsole console = plugin.getLocalWebConsole();
+            if (console != null) {
+                console.sessions.clear();
+                if (!console.isRunning() && plugin.getConfigManager().isConsoleEnabled()) {
+                    try {
+                        console.start();
+                    } catch (Exception startError) {
+                        plugin.getLogger().warning("控制台凭据已生成，但 HTTP 服务启动失败: " + startError.getMessage());
+                    }
+                }
+            }
             plugin.getAuditLogger().log("server-console", "CONSOLE_PASSWORD_RESET", "admin", true, "");
             return password;
         } catch (IOException error) {
@@ -227,8 +237,9 @@ public final class LocalWebConsole {
         }
         if ("/console/api/imports/authme/confirm".equals(path)) {
             JsonObject body = WebSupport.body(exchange);
-            WebSupport.success(exchange, 202, plugin.getAuthMeImportJobs().confirm(
-                    WebSupport.text(body, "jobId", ""), WebSupport.text(body, "confirmationToken", ""),
+            String jobId = WebSupport.text(body, "jobId", WebSupport.text(body, "sourceJobId", ""));
+            String token = WebSupport.text(body, "confirmationToken", WebSupport.text(body, "confirmToken", ""));
+            WebSupport.success(exchange, 202, plugin.getAuthMeImportJobs().confirm(jobId, token,
                     "web-console:" + session.username)); return;
         }
         if ("/console/api/imports".equals(path)) {

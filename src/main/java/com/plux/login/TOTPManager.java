@@ -9,7 +9,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.util.Locale;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -20,9 +19,8 @@ public class TOTPManager {
     private static final String HMAC_ALGORITHM = "HmacSHA1";
 
     public String generateSecret() {
-        SecureRandom random = new SecureRandom();
         byte[] secret = new byte[20];
-        random.nextBytes(secret);
+        Utils.getSecureRandom().nextBytes(secret);
         return Base32.encode(secret);
     }
 

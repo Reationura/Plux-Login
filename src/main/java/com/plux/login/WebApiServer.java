@@ -71,7 +71,7 @@ public final class WebApiServer {
         String requestId = WebSupport.requestId();
         exchange.getResponseHeaders().set("X-Request-Id", requestId);
         try {
-            if (!applyCors(exchange)) return;
+            if (!applyCors(exchange, requestId)) return;
             if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
                 WebSupport.send(exchange, 204, null, "");
                 return;
@@ -143,8 +143,10 @@ public final class WebApiServer {
         if ("/api/v1/imports/authme/confirm".equals(path)) {
             require(method, "POST");
             JsonObject body = WebSupport.body(exchange);
-            WebSupport.success(exchange, 202, plugin.getAuthMeImportJobs().confirm(
-                    WebSupport.text(body, "jobId", ""), WebSupport.text(body, "confirmationToken", ""),
+            // 兼容 jobId/confirmationToken（2.1.x 实际字段）与 sourceJobId/confirmToken（旧文档别名）。
+            String jobId = WebSupport.text(body, "jobId", WebSupport.text(body, "sourceJobId", ""));
+            String token = WebSupport.text(body, "confirmationToken", WebSupport.text(body, "confirmToken", ""));
+            WebSupport.success(exchange, 202, plugin.getAuthMeImportJobs().confirm(jobId, token,
                     "api@" + WebSupport.client(exchange)));
             return;
         }
@@ -193,7 +195,7 @@ public final class WebApiServer {
                 WebSupport.success(exchange, 200, message(deleted.getMessage()));
                 return;
             }
-            require(method, "GET");
+            throw new WebSupport.RequestException(405, "仅允许 GET 或 DELETE 请求");
         }
         String action = parts[1];
         String actor = "api@" + WebSupport.client(exchange);
@@ -269,12 +271,12 @@ public final class WebApiServer {
         WebSupport.error(exchange, 404, "接口不存在", requestId);
     }
 
-    private boolean applyCors(HttpExchange exchange) {
+    private boolean applyCors(HttpExchange exchange, String requestId) {
         String origin = exchange.getRequestHeaders().getFirst("Origin");
         if (origin == null) return true;
         exchange.getResponseHeaders().add("Vary", "Origin");
         if (!allowedOrigins.contains(origin)) {
-            WebSupport.error(exchange, 403, "Origin 不在白名单", null);
+            WebSupport.error(exchange, 403, "Origin 不在白名单", requestId);
             return false;
         }
         exchange.getResponseHeaders().set("Access-Control-Allow-Origin", origin);

@@ -93,8 +93,8 @@ public final class GuiManager implements Listener {
                     if (holder.page > 0) holder.inventory.setItem(45, item("ARROW", "&e上一页"));
                     holder.inventory.setItem(48, item("ARROW", "&7返回总览"));
                     holder.inventory.setItem(49, item("ARROW", "&e刷新", "&7总数: &f" + result.getTotal()));
-                    if (result.getOffset() + result.getPlayers().size() < result.getTotal())
-                        holder.inventory.setItem(53, item("ARROW", "&e下一页"));
+                    holder.hasNext = result.getOffset() + result.getPlayers().size() < result.getTotal();
+                    if (holder.hasNext) holder.inventory.setItem(53, item("ARROW", "&e下一页"));
                 }));
     }
 
@@ -248,7 +248,7 @@ public final class GuiManager implements Listener {
             UUID target = holder.targets.get(slot);
             if (target != null) openPlayer(player, target, holder.page);
             else if (slot == 45 && holder.page > 0) openPlayers(player, holder.page - 1);
-            else if (slot == 53) openPlayers(player, holder.page + 1);
+            else if (slot == 53 && holder.hasNext) openPlayers(player, holder.page + 1);
             else if (slot == 48) openDashboard(player);
             else if (slot == 49) openPlayers(player, holder.page);
             return;
@@ -380,6 +380,7 @@ public final class GuiManager implements Listener {
         private String importJobId;
         private String importToken;
         private boolean refreshScheduled;
+        private boolean hasNext;
         private Action action;
         private final AtomicBoolean consumed = new AtomicBoolean();
         private final Map<Integer, UUID> targets = new HashMap<>();

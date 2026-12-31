@@ -55,6 +55,7 @@ public final class PlatformScheduler {
     }
 
     public void runAtPlayer(Player player, Runnable task) {
+        if (player == null || !player.isOnline()) return;
         if (!folia) {
             if (Bukkit.isPrimaryThread()) task.run();
             else Bukkit.getScheduler().runTask(plugin, task);
@@ -65,11 +66,13 @@ public final class PlatformScheduler {
             Method execute = scheduler.getClass().getMethod("execute", Plugin.class, Runnable.class, Runnable.class, long.class);
             execute.invoke(scheduler, plugin, task, null, 1L);
         } catch (Throwable error) {
-            throw new IllegalStateException("无法调度 Folia 玩家任务", error);
+            // 玩家可能在调度前退出或所在区域已卸载，这时不应让异步回调抛出异常中断后续逻辑。
+            plugin.getLogger().warning("无法调度 Folia 玩家任务: " + error.getMessage());
         }
     }
 
     public TaskHandle runAtPlayerTimer(Player player, Runnable task, long delay, long period) {
+        if (player == null || !player.isOnline()) return NO_OP;
         if (!folia) {
             return new BukkitHandle(Bukkit.getScheduler().runTaskTimer(plugin, task,
                     Math.max(0L, delay), Math.max(1L, period)));
@@ -78,14 +81,18 @@ public final class PlatformScheduler {
             Object scheduler = player.getClass().getMethod("getScheduler").invoke(player);
             Method method = scheduler.getClass().getMethod("runAtFixedRate", Plugin.class, Runnable.class,
                     Runnable.class, long.class, long.class);
-            return new ReflectiveHandle(method.invoke(scheduler, plugin, task, null,
-                    Math.max(1L, delay), Math.max(1L, period)));
+            Object handle = method.invoke(scheduler, plugin, task, null,
+                    Math.max(1L, delay), Math.max(1L, period));
+            return handle == null ? NO_OP : new ReflectiveHandle(handle);
         } catch (Throwable error) {
-            throw new IllegalStateException("无法调度 Folia 玩家定时任务", error);
+            plugin.getLogger().warning("无法调度 Folia 玩家定时任务: " + error.getMessage());
+            return NO_OP;
         }
     }
 
     public interface TaskHandle { void cancel(); }
+
+    private static final TaskHandle NO_OP = () -> { };
 
     private static final class BukkitHandle implements TaskHandle {
         private final BukkitTask task;

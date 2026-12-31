@@ -1,6 +1,6 @@
-# PluxLogin 2.1.1 Web API 使用教程
+# PluxLogin 2.1.2 Web API 使用教程
 
-> 版本：v1 | 更新日期：2026-12-06 | 兼容 PluxLogin ≥ 2.1.0
+> 版本：v1 | 更新日期：2026-12-31 | 兼容 PluxLogin ≥ 2.1.0（已对齐 2.1.2 实现）
 
 ---
 
@@ -62,7 +62,7 @@ curl -H "Authorization: Bearer YOUR_SECRET" http://127.0.0.1:8701/api/v1/status
 {
   "success": true,
   "data": {
-    "pluginVersion": "2.1.1",
+    "pluginVersion": "2.1.2",
     "databaseType": "SQLite",
     "playersRegistered": 42,
     "encryption": "AES-256-GCM",
@@ -107,7 +107,8 @@ curl -H "Authorization: Bearer YOUR_SECRET" http://127.0.0.1:8701/api/v1/status
 | 401 Unauthorized | 未携带 Authorization 或 secret 不匹配 |
 | 403 Forbidden | 无权限执行该操作（如 revision 过期） |
 | 404 Not Found | 资源不存在 |
-| 405 Method Not Allowed | 请求方法不支持（API 不返回 405，而是 404，请以路由表为准） |
+| 405 Method Not Allowed | 请求方法不支持（例如对玩家详情使用 POST） |
+| 409 Conflict | 状态冲突（已有导入任务运行中 / 数据版本已变更） |
 | 429 Too Many Requests | 超出 `api.rate-limit` 限流窗口 |
 | 500 Internal Server Error | 服务端异常；查看 `error.message` 并提供 `X-Request-Id` |
 | 503 Service Unavailable | API 未启用或 secret 为空 |
@@ -332,13 +333,15 @@ curl -X POST -H "Authorization: Bearer YOUR_SECRET" \
   -H "Content-Type: application/json" \
   -d '{
     "type": "sqlite",
-    "sqlitePath": "plugins/AuthMe/authme.db",
+    "path": "plugins/AuthMe/authme.db",
     "table": "authme"
   }' \
   http://127.0.0.1:8701/api/v1/imports/authme/dry-run
 ```
 
-Dry-run **不会写入** PluxLogin 数据库，只扫描源库并产出报告。
+> 2.1.2 起同时兼容旧字段名 `sqlitePath`，两者等价，推荐使用 `path`。
+
+Dry-run **不会写入** PluxLogin 数据库，只扫描源库并产出报告。接口立即返回 **202** 与任务快照（`id`、`status=QUEUED/RUNNING`），需按 6.4 轮询直到 `status=SUCCESS` 后再读取 `report` 与 `confirmationToken`。
 
 ### 6.3 Dry-run（MySQL）
 
@@ -366,15 +369,20 @@ curl -H "Authorization: Bearer YOUR_SECRET" \
   http://127.0.0.1:8701/api/v1/imports/a1b2c3d4e5f6
 ```
 
-响应：
+响应（真实字段）：
 
 ```json
 {
   "success": true,
   "data": {
-    "jobId": "a1b2c3d4e5f6",
-    "status": "SUCCESS",        // QUEUED / RUNNING / SUCCESS / FAILED
-    "phase": "DRY_RUN",         // DRY_RUN / CONFIRMED_IMPORT
+    "id": "a1b2c3d4e5f6",
+    "dryRun": true,                    // true=预检任务，false=真实导入任务
+    "status": "SUCCESS",               // QUEUED / RUNNING / SUCCESS / FAILED
+    "actor": "api@127.0.0.1",
+    "createdAt": 1732521600000,
+    "finishedAt": 1732521605000,
+    "confirmationToken": "xK9mP2qZ...",     // 仅成功完成的 dry-run 且未过期时存在
+    "confirmationExpiresAt": 1732521905000,
     "report": {
       "total": 1200,
       "imported": 0,
@@ -382,11 +390,9 @@ curl -H "Authorization: Bearer YOUR_SECRET" \
       "conflicts": 3,
       "failed": 0,
       "requiresReset": 12,
-      "message": "DRY-RUN：未写入数据库；当前可导入候选 1185 个。"
-    },
-    "confirmToken": "xK9mP2qZ...",   // 仅 DRY_RUN 完成后有值
-    "createdAt": 1732521600000,
-    "finishedAt": 1732521605000
+      "algorithms": { "BCRYPT": 900, "SHA256": 288, "UNKNOWN": 12 },
+      "messages": ["DRY-RUN：未写入数据库；当前可导入候选 1185 个。"]
+    }
   }
 }
 ```
@@ -397,11 +403,13 @@ curl -H "Authorization: Bearer YOUR_SECRET" \
 curl -X POST -H "Authorization: Bearer YOUR_SECRET" \
   -H "Content-Type: application/json" \
   -d '{
-    "sourceJobId": "a1b2c3d4e5f6",
-    "confirmToken": "xK9mP2qZ..."
+    "jobId": "a1b2c3d4e5f6",
+    "confirmationToken": "xK9mP2qZ..."
   }' \
   http://127.0.0.1:8701/api/v1/imports/authme/confirm
 ```
+
+> 2.1.2 起同时兼容旧文档别名 `sourceJobId` / `confirmToken`。确认成功后返回 **202** 与新任务快照（`id` 为真正导入任务 ID，`dryRun=false`），可继续轮询该 ID；若因已有任务运行返回 **409**，确认令牌不会被消费，可在任务结束后重试。
 
 导入后需重置密码的账号（`requiresReset > 0`）将无法直接使用 AuthMe 原始密码登录，玩家需走邮箱/QQ 找回密码流程。
 
@@ -456,7 +464,7 @@ console:
 /pluxlogin console setup
 ```
 
-控制台在 `security/console.yml` 中生成独立 BCrypt 管理员账号，初始密码只在控制台输出一次。凭据缺失时控制台静默不启动（不影响插件其他功能）。
+控制台在 `security/console.yml` 中生成独立 BCrypt 管理员账号，初始密码只在控制台输出一次。凭据缺失时控制台静默不启动（不影响插件其他功能）；2.1.2 起执行 `setup` 或 `reset-password` 生成凭据后若控制台已启用会自动启动 HTTP 服务，无需重启服务器。
 
 ### 8.3 访问
 
@@ -564,7 +572,7 @@ ssh -L 8702:127.0.0.1:8702 server@your-host
 | API 返回 401 | 检查 `Authorization: Bearer` 拼写；常数时间比较导致不匹配时不会告诉你差在哪 |
 | API 返回 429 | 超过 `api.rate-limit` 窗口；`X-RateLimit-Remaining` 头显示剩余配额 |
 | 危险操作返回 409 | revision 已变；重新查询玩家拿新 revision 再提交 |
-| 控制台静默不启动 | `security/console.yml` 不存在；执行 `/pluxlogin console setup` |
+| 控制台静默不启动 | `security/console.yml` 不存在；执行 `/pluxlogin console setup`（2.1.2 起生成凭据后自动启动） |
 | 控制台访问被拒绝 | 非回环地址；走 SSH 隧道或在服务器本机浏览器访问 |
 | CORS 预检失败 | `api.allowed-origins` 不包含请求 Origin；检查是否误填了 `*` |
 | AuthMe dry-run FAIL | 源库文件不存在、MySQL 账号无读权限、表缺少 `username` / `password` 列 |

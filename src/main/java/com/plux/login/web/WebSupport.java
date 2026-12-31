@@ -140,7 +140,8 @@ public final class WebSupport {
         String type = text(object, "type", "").trim().toLowerCase(java.util.Locale.ROOT);
         String table = text(object, "table", "authme").trim();
         if ("sqlite".equals(type)) {
-            String path = text(object, "path", "").trim();
+            // 同时兼容 path 与旧文档中的 sqlitePath 字段。
+            String path = text(object, "path", text(object, "sqlitePath", "")).trim();
             if (path.isEmpty() || path.length() > 4096) throw new RequestException(400, "SQLite path 必填且最长 4096 字符");
             return com.plux.login.importer.authme.SourceConfig.sqlite(path, table);
         }
@@ -237,6 +238,8 @@ public final class WebSupport {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new RequestException(503, "请求已中断");
+        } catch (java.util.concurrent.CancellationException error) {
+            throw new RequestException(503, "请求已取消");
         } catch (CompletionException error) {
             throw new RequestException(503, "异步服务不可用");
         }
@@ -247,6 +250,12 @@ public final class WebSupport {
         if (cause instanceof RequestException) {
             RequestException request = (RequestException) cause;
             error(exchange, request.status, request.getMessage(), requestId);
+        } else if (cause instanceof IllegalArgumentException) {
+            // 参数/令牌/预检状态等业务校验失败返回 400，而不是笼统的 500。
+            error(exchange, 400, cause.getMessage() == null ? "请求参数无效" : cause.getMessage(), requestId);
+        } else if (cause instanceof IllegalStateException) {
+            // 例如已有导入任务运行中的状态冲突。
+            error(exchange, 409, cause.getMessage() == null ? "当前状态不允许该操作" : cause.getMessage(), requestId);
         } else if (cause instanceof AsyncDatabaseExecutor.BusyException) {
             error(exchange, 503, "服务繁忙，请稍后重试", requestId);
         } else {

@@ -18,6 +18,7 @@ public final class BindingService {
     private final Map<UUID, PendingBinding> qqBindings = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Long> emailCooldowns = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Long> qqCooldowns = new ConcurrentHashMap<>();
+    private final java.util.Set<UUID> requesting = ConcurrentHashMap.newKeySet();
 
     public BindingService(PluxLogin plugin) { this.plugin = plugin; }
 
@@ -28,7 +29,9 @@ public final class BindingService {
         String normalized = plugin.getEncryptionService().normalizeEmail(email);
         if (!Utils.isValidEmail(normalized)) { send(player, "email.invalid"); return; }
         UUID uuid = player.getUniqueId();
-        if (!startCooldown(player, uuid, true)) return;
+        if (!requesting.add(uuid)) { send(player, "error.service-busy"); return; }
+        long reservedAt = startCooldown(player, uuid, true);
+        if (reservedAt < 0L) { requesting.remove(uuid); return; }
         long epoch = session.getEpoch();
         plugin.getAsyncExecutor().database(() -> plugin.getDatabaseManager().findPlayer(uuid)).thenCompose(data -> {
             if (data == null) throw new IllegalArgumentException("not-found");
@@ -41,12 +44,16 @@ public final class BindingService {
             emailBindings.put(uuid, pending);
             return plugin.getAsyncExecutor().email(() -> plugin.getEmailManager().sendVerificationCode(normalized, code))
                     .thenApply(sent -> { if (!sent) emailBindings.remove(uuid, pending); return sent; });
-        }).whenComplete((sent, error) -> plugin.getPlatformScheduler().runAtPlayer(player, () -> {
-            if (!isCurrent(player, session, epoch)) return;
-            if (error != null) requestError(player, error, true);
-            else if (Boolean.TRUE.equals(sent)) { send(player, "email.code-sent"); send(player, "email.need-verify"); }
-            else send(player, "error.email-error");
-        }));
+        }).whenComplete((sent, error) -> {
+            requesting.remove(uuid);
+            if (error != null || !Boolean.TRUE.equals(sent)) emailCooldowns.remove(uuid, reservedAt);
+            plugin.getPlatformScheduler().runAtPlayer(player, () -> {
+                if (!isCurrent(player, session, epoch)) return;
+                if (error != null) requestError(player, error, true);
+                else if (Boolean.TRUE.equals(sent)) { send(player, "email.code-sent"); send(player, "email.need-verify"); }
+                else send(player, "error.email-error");
+            });
+        });
     }
 
     public void confirmEmail(Player player, String code) {
@@ -79,7 +86,9 @@ public final class BindingService {
         String normalized = plugin.getEncryptionService().normalizeQQ(qq);
         if (!Utils.isValidQQ(normalized)) { send(player, "qq.invalid"); return; }
         UUID uuid = player.getUniqueId();
-        if (!startCooldown(player, uuid, false)) return;
+        if (!requesting.add(uuid)) { send(player, "error.service-busy"); return; }
+        long reservedAt = startCooldown(player, uuid, false);
+        if (reservedAt < 0L) { requesting.remove(uuid); return; }
         long epoch = session.getEpoch();
         plugin.getAsyncExecutor().database(() -> plugin.getDatabaseManager().findPlayer(uuid)).thenCompose(data -> {
             if (data == null) throw new IllegalArgumentException("not-found");
@@ -95,12 +104,16 @@ public final class BindingService {
             return plugin.getAsyncExecutor().email(() -> plugin.getEmailManager().sendEmail(recipient,
                     "PluxLogin QQ 验证", "您的验证码是: " + code + "\n有效期 " + minutes + " 分钟。\n- PluxLogin"))
                     .thenApply(sent -> { if (!sent) qqBindings.remove(uuid, pending); return sent; });
-        }).whenComplete((sent, error) -> plugin.getPlatformScheduler().runAtPlayer(player, () -> {
-            if (!isCurrent(player, session, epoch)) return;
-            if (error != null) requestError(player, error, false);
-            else if (Boolean.TRUE.equals(sent)) { send(player, "qq.code-sent"); send(player, "qq.need-verify"); }
-            else send(player, "error.email-error");
-        }));
+        }).whenComplete((sent, error) -> {
+            requesting.remove(uuid);
+            if (error != null || !Boolean.TRUE.equals(sent)) qqCooldowns.remove(uuid, reservedAt);
+            plugin.getPlatformScheduler().runAtPlayer(player, () -> {
+                if (!isCurrent(player, session, epoch)) return;
+                if (error != null) requestError(player, error, false);
+                else if (Boolean.TRUE.equals(sent)) { send(player, "qq.code-sent"); send(player, "qq.need-verify"); }
+                else send(player, "error.email-error");
+            });
+        });
     }
 
     public void confirmQQ(Player player, String code) {
@@ -128,15 +141,17 @@ public final class BindingService {
     public void clear(UUID uuid) {
         emailBindings.remove(uuid); qqBindings.remove(uuid);
         emailCooldowns.remove(uuid); qqCooldowns.remove(uuid);
+        requesting.remove(uuid);
     }
 
-    private boolean startCooldown(Player player, UUID uuid, boolean email) {
+    /** 返回本次预留的冷却时间戳；被拒绝时返回 -1。 */
+    private long startCooldown(Player player, UUID uuid, boolean email) {
         Map<UUID, PendingBinding> pendingMap = email ? emailBindings : qqBindings;
         PendingBinding pending = pendingMap.get(uuid);
         if (pending != null && pending.expired()) pendingMap.remove(uuid, pending);
         else if (pending != null) {
             send(player, email ? "email.need-verify" : "qq.need-verify");
-            return false;
+            return -1L;
         }
         ConcurrentHashMap<UUID, Long> cooldowns = email ? emailCooldowns : qqCooldowns;
         long now = System.currentTimeMillis();
@@ -149,10 +164,10 @@ public final class BindingService {
                 player.sendMessage(plugin.getConfigManager().getPrefix() + (email
                         ? plugin.getConfigManager().getEmailCooldownMessage(remaining)
                         : plugin.getConfigManager().getQQCooldownMessage(remaining)));
-                return false;
+                return -1L;
             }
             cooldowns.put(uuid, now);
-            return true;
+            return now;
         }
     }
 

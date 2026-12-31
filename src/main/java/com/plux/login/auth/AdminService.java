@@ -33,8 +33,19 @@ public final class AdminService {
 
     public CompletableFuture<Dashboard> dashboard() {
         CompletableFuture<int[]> online = new CompletableFuture<>();
-        plugin.getPlatformScheduler().runGlobal(() -> online.complete(new int[]{
-                Bukkit.getOnlinePlayers().size(), Bukkit.getMaxPlayers(), plugin.getPlayerSessions().size()}));
+        try {
+            plugin.getPlatformScheduler().runGlobal(() -> {
+                try {
+                    online.complete(new int[]{
+                            Bukkit.getOnlinePlayers().size(), Bukkit.getMaxPlayers(), plugin.getPlayerSessions().size()});
+                } catch (Throwable error) {
+                    online.completeExceptionally(error);
+                }
+            });
+        } catch (Throwable error) {
+            // 调度失败时必须完成 future，否则调用方（REST/控制台/GUI）会一直等待超时。
+            online.completeExceptionally(error);
+        }
         return online.thenCompose(counts -> executor.database(() -> new Dashboard(counts[0], counts[1], counts[2],
                 plugin.getDatabaseManager().getRegisteredCount(), plugin.getDatabaseManager().isHealthy(),
                 plugin.getDatabaseManager().isMySQL() ? "MySQL" : "SQLite",
@@ -129,6 +140,9 @@ public final class AdminService {
         try {
             plugin.getConfigManager().loadConfig();
             plugin.getEmailManager().reload();
+            plugin.getPasswordService().setBcryptCost(plugin.getConfigManager().getBcryptCost());
+            plugin.getLogger().info("配置已重载（密码策略/邮件/消息/显示/动作即时生效；"
+                    + "存储类型、异步线程池、REST API 与本地控制台监听配置需重启服务器）。");
             audit(actor, "RELOAD", "configuration", true);
             return true;
         } catch (RuntimeException error) {
