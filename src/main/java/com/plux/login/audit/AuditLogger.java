@@ -43,8 +43,9 @@ public final class AuditLogger {
     }
 
     public synchronized List<String> recent(int limit) {
-        int count = Math.max(1, Math.min(limit, recent.size()));
         List<String> all = new ArrayList<>(recent);
+        if (all.isEmpty()) return new ArrayList<>();
+        int count = Math.max(1, Math.min(limit, all.size()));
         return new ArrayList<>(all.subList(all.size() - count, all.size()));
     }
 

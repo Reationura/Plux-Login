@@ -7,8 +7,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public class CaptchaManager {
 
     private final PluxLogin plugin;
+    private static final int MAX_ATTEMPTS = 5;
     private final Map<UUID, String> captchas = new ConcurrentHashMap<>();
     private final Map<UUID, Long> captchaTimestamps = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> attempts = new ConcurrentHashMap<>();
 
     public CaptchaManager(PluxLogin plugin) {
         this.plugin = plugin;
@@ -52,12 +54,16 @@ public class CaptchaManager {
             removeCaptcha(uuid);
             return true;
         }
+        // 错误次数限制：防止对短验证码进行无限次暴力尝试，达到上限后需重新生成验证码。
+        int failed = attempts.merge(uuid, 1, Integer::sum);
+        if (failed >= MAX_ATTEMPTS) removeCaptcha(uuid);
         return false;
     }
 
     public void removeCaptcha(UUID uuid) {
         captchas.remove(uuid);
         captchaTimestamps.remove(uuid);
+        attempts.remove(uuid);
     }
 
     // ========== 验证码生成（使用 SecureRandom）==========

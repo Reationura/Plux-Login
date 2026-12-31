@@ -43,6 +43,7 @@ public class ConfigManager {
     private volatile List<String> welcomeMessages = Collections.emptyList();
     private volatile List<String> rawWelcomeLines = Collections.emptyList();
     private volatile List<String> rawJoinLines = Collections.emptyList();
+    private volatile Pattern passwordPattern = Pattern.compile("^[a-zA-Z0-9_!@#$%^&*]+$");
 
     private final Map<UUID, com.plux.login.platform.PlatformScheduler.TaskHandle> welcomeTasks = new HashMap<>();
     private Set<String> mappedSettingPaths;
@@ -393,8 +394,11 @@ public class ConfigManager {
                 new ArrayList<>(actions.getStringList("authenticated")));
         List<String> coloredWelcome = new ArrayList<>();
         for (String line : authenticated) coloredWelcome.add(Utils.translateColorCodes(line));
+        Pattern compiledPattern = Pattern.compile(
+                settings.getString("password-policy.pattern", "^[a-zA-Z0-9_!@#$%^&*]+$"));
 
         this.config = settings;
+        this.passwordPattern = compiledPattern;
         this.messageConfig = messages;
         this.guiConfig = gui;
         this.actionConfig = actions;
@@ -823,7 +827,7 @@ public class ConfigManager {
     public List<String> getKickCommands() { return new ArrayList<>(config.getStringList("security.kick-commands")); }
     public int getMaxPasswordLength() { return config.getInt("password-policy.max-length", 32); }
     public int getMinPasswordLength() { return config.getInt("password-policy.min-length", 6); }
-    public Pattern getPasswordPattern() { return Pattern.compile(config.getString("password-policy.pattern", "^[a-zA-Z0-9_!@#$%^&*]+$")); }
+    public Pattern getPasswordPattern() { return passwordPattern; }
     public boolean isCaptchaEnabled() { return config.getBoolean("auth.captcha.enabled", true); }
     public int getCaptchaLength() { return config.getInt("auth.captcha.length", 4); }
     public boolean isAlphaNumCaptcha() { return config.getBoolean("auth.captcha.alpha-numeric", false); }

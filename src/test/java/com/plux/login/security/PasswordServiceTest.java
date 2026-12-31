@@ -98,4 +98,20 @@ public class PasswordServiceTest {
         assertEquals(true, verification.isSuccess());
         assertEquals(false, verification.needsRehash());
     }
+
+    @Test
+    public void reloadableCostIsClampedAndTriggersRehash() {
+        PasswordService service = new PasswordService(10);
+        String oldHash = service.hash("secret");
+        service.setBcryptCost(12);
+        assertEquals(12, service.getBcryptCost());
+        assertTrue(service.hash("secret").startsWith("$2a$12$"));
+        PasswordService.Verification verification = service.verify("secret", oldHash);
+        assertTrue(verification.isSuccess());
+        assertTrue(verification.needsRehash());
+        service.setBcryptCost(3);
+        assertEquals(10, service.getBcryptCost());
+        service.setBcryptCost(99);
+        assertEquals(14, service.getBcryptCost());
+    }
 }

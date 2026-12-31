@@ -2,7 +2,7 @@
 
 > 高性能、高安全 Minecraft 登录注册插件 - BCrypt 密码渐进升级 / AES-256-GCM 字段加密 / AuthMe 导入 / 本地网页管理 / REST API | 兼容 1.7.10 ~ 26.3+
 
-![Version](https://img.shields.io/badge/version-2.1.1-orange)
+![Version](https://img.shields.io/badge/version-2.1.2-orange)
 ![Java](https://img.shields.io/badge/Java-8-blue)
 ![Folia](https://img.shields.io/badge/Folia-supported-green)
 ![Security](https://img.shields.io/badge/Security-AES--256--GCM--BCrypt-red)
@@ -29,16 +29,16 @@
 - ⚡ **有界异步架构** - DB/密码/邮件/HTTP 四线程池独立，固定拒绝策略不阻塞服务器线程
 - 🧵 **Folia 原生兼容** - `PlatformScheduler` 统一 Bukkit/Folia 任务调度，全局/玩家任务自动选择正确线程
 
-## 版本 2.1.1 变更摘要
+## 版本 2.1.2 变更摘要
 
-- 修复 Folia 下 `PlatformScheduler.runGlobalLater` 使用错误 API（`Runnable` 应为 `Consumer`），更新检查、GUI 与导入命令的延迟任务在 Folia 上可正常调度
-- 找回密码请求新增并发护栏与按配置冷却，避免并发请求重复发送验证码邮件
-- `/regdel` 异步结果回到发送者线程输出，并补齐数据库异常反馈
-- 关闭 2FA 时区分「未开启 / 验证失败 / 数据已变更」三种结果
-- GUI 危险操作确认窗口改为读取 `gui.yml` 的 `confirm-timeout-seconds`，不再硬编码 10 秒
-- 数据库迁移新增「已完成即快速跳过」路径，避免每次开服全表重写，同时保留有界密钥抽样校验
-- `/pluxlogin help` 版本号动态读取；补齐 `/pluxlogin console reset-password`
-- 详情见 [CHANGELOG2.1.1.md](CHANGELOG2.1.1.md)
+- 修复 2.1.1 退出清理过度导致防机器人快速重入检测与 `max-kick-count` 惩罚失效的问题，改为有界定期清理
+- 修复审计日志在无记录时调用 `recent()` 抛下标越界的 500 错误
+- AuthMe 导入：轻量身份查询替代全字段解密、确认令牌在新任务排队成功后才消费、修复并发确认竞态
+- REST/控制台接口兼容 `path`/`sqlitePath`、`jobId`/`sourceJobId`、`confirmationToken`/`confirmToken` 别名，并修正错误方法返回 404 而非 405 的问题
+- 绑定请求新增在途护栏与发送失败回滚冷却；`/pluxlogin console setup` 生成凭据后自动启动控制台
+- `bcrypt-cost` 支持热重载；密码正则缓存；Folia 玩家任务离线时安全跳过
+- 验证码新增错误次数限制；GUI 玩家列表页码边界修正；更新检查任务异常不再中断后续调度
+- 详情见 [CHANGELOG2.1.2.md](CHANGELOG2.1.2.md)
 
 ## 兼容版本
 
@@ -58,7 +58,7 @@
 
 ### 安装
 
-1. 下载最新版本的 `PluxLogin-2.1.1.jar`
+1. 下载最新版本的 `PluxLogin-2.1.2.jar`
 2. 将插件放入服务器的 `plugins` 文件夹
 3. 启动服务器，插件自动生成 `settings.yml` / `messages.yml` / `gui.yml` / `actions.yml` / `security/keys.yml`
 4. 首次启动后请立即备份 `plugins/PluxLogin/security/keys.yml`（AES 主密钥）
@@ -82,7 +82,7 @@
 mvn clean package
 ```
 
-编译完成后，jar 文件位于 `target/PluxLogin-2.1.1.jar`。
+编译完成后，jar 文件位于 `target/PluxLogin-2.1.2.jar`。
 
 ## 命令列表
 
@@ -249,7 +249,7 @@ PluxLogin/
 │   │   └── console/LocalWebConsole.java
 │   └── UpdateChecker.java
 ├── src/main/resources/
-│   ├── plugin.yml                   # 插件描述（版本 2.1.1，Java 8）
+│   ├── plugin.yml                   # 插件描述（版本 2.1.2，Java 8）
 │   ├── settings.yml                 # 主配置（config-version: 1）
 │   ├── messages.yml                 # 消息配置
 │   ├── gui.yml                      # GUI 配置
@@ -262,9 +262,10 @@ PluxLogin/
 │   │   └── favicon.svg
 │   └── protocol/                    # 1.7.x 反射适配器依赖
 ├── src/test/java/
-│   └── ...                          # 30 项单元测试（密码/加密/Base32/TOTP/迁移/AuthMe Reader/WebSupport）
+│   └── ...                          # 33 项单元测试（密码/加密/Base32/TOTP/迁移/AuthMe Reader/WebSupport/AuditLogger）
 ├── pom.xml                          # Maven 构建（Java 8，Shade 打包）
-├── CHANGELOG2.1.1.md                # 本次更新日志
+├── CHANGELOG2.1.2.md                # 本次更新日志
+├── CHANGELOG2.1.1.md                # 2.1.1 更新日志
 ├── CHANGELOG2.1.0.md                # 2.1.0 更新日志
 ├── WEB-API.md                       # REST API 使用教程
 └── README.md
@@ -282,13 +283,14 @@ PluxLogin/
 ## 开发者信息
 
 - **作者**: aya_xzer21145
-- **插件版本**: 2.1.1
+- **插件版本**: 2.1.2
 - **Java 版本**: 8+
 - **构建工具**: Maven
-- **测试框架**: JUnit 4（30 项单元测试，全部通过）
+- **测试框架**: JUnit 4（33 项单元测试，全部通过）
 
 ## 更新日志
 
+- [CHANGELOG2.1.2.md](CHANGELOG2.1.2.md) - 2.1.2 版本（防机器人状态修复 / 审计空日志越界 / 导入确认竞态 / Web 字段兼容 / 模块改进等）
 - [CHANGELOG2.1.1.md](CHANGELOG2.1.1.md) - 2.1.1 版本（Folia 调度修复 / 找回密码并发 / 迁移快速路径 / GUI 配置对齐等）
 - [CHANGELOG2.0.3.md](CHANGELOG2.0.3.md) - 2.0.3 版本（1.20.5+ 可重定位 NMS + 26.3 新命名体系适配）
 - [CHANGELOG2.0.2.md](CHANGELOG2.0.2.md) - 2.0.2 版本（配置路径对齐 + MySQL SSL + 并发安全）

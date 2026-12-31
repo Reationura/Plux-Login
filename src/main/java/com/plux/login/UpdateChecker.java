@@ -36,8 +36,14 @@ public class UpdateChecker {
         if (!running) return;
         scheduledTask = plugin.getPlatformScheduler().runGlobalLater(() -> {
             if (!running) return;
-            plugin.getAsyncExecutor().http(() -> { checkForUpdates(); return null; });
-            schedule(CHECK_INTERVAL_TICKS);
+            try {
+                plugin.getAsyncExecutor().http(() -> { checkForUpdates(); return null; });
+            } catch (RuntimeException error) {
+                plugin.getLogger().warning("更新检查任务提交失败: " + error.getMessage());
+            } finally {
+                // 即使本次提交失败也必须继续下一次调度，否则更新检查会永久停止。
+                schedule(CHECK_INTERVAL_TICKS);
+            }
         }, delay);
     }
 

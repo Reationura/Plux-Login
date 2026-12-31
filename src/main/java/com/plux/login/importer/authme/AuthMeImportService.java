@@ -52,8 +52,7 @@ public final class AuthMeImportService {
                     return;
                 }
                 try {
-                    if (database.findPlayer(row.getUuid()) != null
-                            || database.findPlayerByName(row.getUsername()) != null) {
+                    if (database.playerIdentityExists(row.getUuid(), row.getUsername())) {
                         report.skipped();
                         return;
                     }

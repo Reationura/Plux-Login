@@ -28,6 +28,7 @@ public final class AuthenticationService {
     private final Map<UUID, Long> joinTimes = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> fastJoins = new ConcurrentHashMap<>();
     private final Map<UUID, Long> tempBans = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> resetCooldowns = new ConcurrentHashMap<>();
     private final java.util.Set<UUID> resetRequests = ConcurrentHashMap.newKeySet();
 
     public AuthenticationService(PluxLogin plugin) {
@@ -87,6 +88,7 @@ public final class AuthenticationService {
             tempBans.remove(uuid);
         }
         if (!plugin.getConfigManager().isAntiBotEnabled()) return true;
+        pruneAntiBotState(now);
         Long previous = joinTimes.put(uuid, now);
         if (previous != null && now - previous < plugin.getConfigManager().getAntiBotMinInterval()) {
             int count = fastJoins.merge(uuid, 1, Integer::sum);
@@ -104,6 +106,20 @@ public final class AuthenticationService {
         return true;
     }
 
+    /** 清理长期未重连的防机器人状态，保证跨重连检测有效同时避免 Map 无限增长。 */
+    private void pruneAntiBotState(long now) {
+        if (joinTimes.size() > 1024) {
+            long staleBefore = now - Math.max(600_000L, plugin.getConfigManager().getAntiBotMinInterval() * 10L);
+            joinTimes.entrySet().removeIf(entry -> entry.getValue() < staleBefore);
+            fastJoins.keySet().removeIf(uuid -> !joinTimes.containsKey(uuid));
+        }
+        if (tempBans.size() > 1024) tempBans.entrySet().removeIf(entry -> entry.getValue() <= now);
+        if (resetCooldowns.size() > 1024) {
+            long staleBefore = now - 3_600_000L;
+            resetCooldowns.entrySet().removeIf(entry -> entry.getValue() < staleBefore);
+        }
+    }
+
     public void onQuit(UUID uuid) {
         PlayerSession session = plugin.getPlayerSession(uuid);
         if (session != null) session.nextEpoch();
@@ -113,11 +129,9 @@ public final class AuthenticationService {
         totpFailures.remove(uuid);
         pendingTotp.remove(uuid);
         pendingResets.remove(uuid);
-        // 会话级计数与快速重入状态随退出清理，避免长期运行的服务器上 Map 无限增长。
-        kickCounts.remove(uuid);
-        joinTimes.remove(uuid);
-        fastJoins.remove(uuid);
         resetRequests.remove(uuid);
+        // 注意：kickCounts（累计踢出惩罚）、joinTimes / fastJoins（快速重入检测）必须跨重连保留，
+        // 否则防机器人与达到 max-kick-count 后执行惩罚命令的逻辑永远不会触发；它们由 pruneAntiBotState 有界清理。
     }
 
     public void captcha(Player player, String input) {
@@ -296,7 +310,10 @@ public final class AuthenticationService {
         session.setState(SessionState.AUTHENTICATED);
         session.nextEpoch();
         pendingTotp.remove(player.getUniqueId());
-        executor.database(() -> database.updateLastLoginStrict(player.getUniqueId()));
+        executor.database(() -> database.updateLastLoginStrict(player.getUniqueId()))
+                .whenComplete((updated, error) -> {
+                    if (error != null) plugin.getLogger().warning("更新最后登录时间失败: " + root(error).getMessage());
+                });
         player.sendMessage(prefix() + plugin.getConfigManager().getLoginSuccessMessage());
         plugin.getConfigManager().executeWelcomeActions(player);
         if (plugin.getUpdateChecker() != null) {
@@ -372,23 +389,24 @@ public final class AuthenticationService {
         boolean email = "email".equals(type);
         if (email && !plugin.getConfigManager().isEmailEnabled()) { send(player, "email.disabled"); return; }
         if (!email && !plugin.getConfigManager().isQQEnabled()) { send(player, "qq.disabled"); return; }
+        // 同一玩家同一时间只允许一个找回请求，避免并发请求重复发送验证码邮件。
+        if (!resetRequests.add(uuid)) { send(player, "error.service-busy"); return; }
         long cooldownMillis = Math.max(1L,
                 (email ? plugin.getConfigManager().getEmailCooldown()
                         : plugin.getConfigManager().getQQCooldown()) * 1000L);
-        PendingReset previous = pendingResets.get(uuid);
-        if (previous != null) {
-            long elapsed = System.currentTimeMillis() - previous.createdAt;
-            if (elapsed < cooldownMillis) {
-                int remaining = (int) Math.max(1L, (cooldownMillis - elapsed + 999L) / 1000L);
-                player.sendMessage(prefix() + (email
-                        ? plugin.getConfigManager().getEmailCooldownMessage(remaining)
-                        : plugin.getConfigManager().getQQCooldownMessage(remaining)));
-                return;
-            }
-            pendingResets.remove(uuid, previous);
+        long now = System.currentTimeMillis();
+        Long previousRequest = resetCooldowns.get(uuid);
+        if (previousRequest != null && now - previousRequest < cooldownMillis) {
+            resetRequests.remove(uuid);
+            int remaining = (int) Math.max(1L, (cooldownMillis - (now - previousRequest) + 999L) / 1000L);
+            player.sendMessage(prefix() + (email
+                    ? plugin.getConfigManager().getEmailCooldownMessage(remaining)
+                    : plugin.getConfigManager().getQQCooldownMessage(remaining)));
+            return;
         }
-        // 同一玩家同一时间只允许一个找回请求，避免并发请求重复发送验证码邮件。
-        if (!resetRequests.add(uuid)) { send(player, "error.service-busy"); return; }
+        // 冷却独立于 PendingReset 记录：成功重置或发送失败后仍要遵守冷却，防止重复刷取验证码。
+        resetCooldowns.put(uuid, now);
+        pendingResets.remove(uuid);
         executor.database(() -> database.findPlayer(uuid)).thenCompose(data -> {
             if (data == null) throw new IllegalStateException("not-registered");
             String target = email ? data.getEmail() : data.getQq();

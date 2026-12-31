@@ -19,10 +19,19 @@ public final class PasswordService {
     private static final int MAX_PBKDF2_ITERATIONS = 1_000_000;
     private static final int MAX_PBKDF2_OUTPUT_BYTES = 128;
 
-    private final int bcryptCost;
+    private volatile int bcryptCost;
 
     public PasswordService(int bcryptCost) {
         this.bcryptCost = Math.max(10, Math.min(14, bcryptCost));
+    }
+
+    /** 允许在配置热重载后更新 BCrypt cost；取值范围与构造器一致钳制到 10-14。 */
+    public void setBcryptCost(int bcryptCost) {
+        this.bcryptCost = Math.max(10, Math.min(14, bcryptCost));
+    }
+
+    public int getBcryptCost() {
+        return bcryptCost;
     }
 
     public String hash(String raw) {

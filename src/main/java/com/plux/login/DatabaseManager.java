@@ -163,6 +163,22 @@ public class DatabaseManager {
         }
     }
 
+    /** 轻量身份存在性检查：不解密字段，供 AuthMe 导入等高频场景替代 findPlayer + findPlayerByName。 */
+    public boolean playerIdentityExists(UUID uuid, String username) {
+        if (uuid == null && (username == null || username.trim().isEmpty())) return false;
+        String sql = "SELECT 1 FROM players WHERE uuid = ? OR LOWER(username) = LOWER(?) LIMIT 1";
+        try (Connection connection = getConnection();
+             PreparedStatement statement = prepare(connection, sql)) {
+            statement.setString(1, uuid == null ? "" : uuid.toString());
+            statement.setString(2, username == null ? "" : username.trim());
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next();
+            }
+        } catch (SQLException error) {
+            throw failure("检查玩家身份", error);
+        }
+    }
+
     private PlayerData readPlayer(ResultSet result) throws SQLException {
         try {
             UUID uuid = UUID.fromString(result.getString("uuid"));

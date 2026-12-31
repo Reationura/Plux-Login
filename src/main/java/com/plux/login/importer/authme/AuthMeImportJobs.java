@@ -29,16 +29,26 @@ public final class AuthMeImportJobs {
     public Map<String, Object> confirm(String previewId, String token, String actor) {
         Job preview = jobs.get(previewId);
         if (preview == null || !preview.dryRun) throw new IllegalArgumentException("预检任务不存在");
-        if (preview.status != Status.SUCCESS || preview.confirmationToken == null
-                || System.currentTimeMillis() > preview.confirmationExpiresAt)
-            throw new IllegalArgumentException("预检确认已过期，请重新 dry-run");
-        if (!WebSupport.constantTimeEquals(preview.confirmationToken, token))
-            throw new IllegalArgumentException("确认令牌无效");
-        SourceConfig source = preview.source;
-        preview.confirmationToken = null;
-        preview.source = null;
-        preview.confirmationExpiresAt = 0L;
-        return status(start(source, false, actor).id);
+        Job started;
+        synchronized (preview) {
+            if (preview.status != Status.SUCCESS || preview.confirmationToken == null
+                    || System.currentTimeMillis() > preview.confirmationExpiresAt) {
+                preview.confirmationToken = null;
+                preview.source = null;
+                preview.confirmationExpiresAt = 0L;
+                throw new IllegalArgumentException("预检确认已过期，请重新 dry-run");
+            }
+            if (!WebSupport.constantTimeEquals(preview.confirmationToken, token))
+                throw new IllegalArgumentException("确认令牌无效");
+            SourceConfig source = preview.source;
+            if (source == null) throw new IllegalArgumentException("预检来源已失效，请重新 dry-run");
+            // 先成功排队新任务再消费预览令牌；若因已有任务运行而排队失败，同一令牌仍可重试。
+            started = start(source, false, actor);
+            preview.confirmationToken = null;
+            preview.source = null;
+            preview.confirmationExpiresAt = 0L;
+        }
+        return status(started.id);
     }
 
     public Map<String, Object> status(String id) {
