@@ -172,7 +172,7 @@ public final class GuiManager implements Listener {
         if (dryRun && "SUCCESS".equals(status) && token != null) {
             holder.importToken = String.valueOf(token);
             holder.inventory.setItem(14, item("EMERALD_BLOCK", "&a确认真实导入",
-                    "&7沿用预检来源，已有账号不会覆盖", "&c需再次通过 10 秒确认", "&e点击继续"));
+                    "&7沿用预检来源，已有账号不会覆盖", "&c需再次通过管理面板确认", "&e点击继续"));
         } else holder.inventory.setItem(14, null);
         if (("RUNNING".equals(status) || "QUEUED".equals(status)) && !holder.refreshScheduled) {
             holder.refreshScheduled = true;
@@ -199,12 +199,13 @@ public final class GuiManager implements Listener {
         holder.target = previous.target; holder.targetRevision = previous.targetRevision;
         holder.page = previous.page; holder.action = action;
         holder.importJobId = previous.importJobId; holder.importToken = previous.importToken;
-        holder.expiresAt = System.currentTimeMillis() + 10_000L;
+        int confirmSeconds = Math.max(1, plugin.getConfigManager().getGuiConfirmTimeoutSeconds());
+        holder.expiresAt = System.currentTimeMillis() + confirmSeconds * 1000L;
         Inventory inventory = Bukkit.createInventory(holder, 27, color("&4确认操作 &8| &7" + action.display));
         holder.inventory = inventory;
         inventory.setItem(11, item("EMERALD_BLOCK", "&a确认 " + action.display,
                 "&7目标: &f" + (action == Action.IMPORT ? holder.importJobId : holder.target),
-                "&710 秒内有效，仅可使用一次"));
+                "&7" + confirmSeconds + " 秒内有效，仅可使用一次"));
         inventory.setItem(15, item("REDSTONE_BLOCK", "&c取消"));
         player.openInventory(inventory);
     }

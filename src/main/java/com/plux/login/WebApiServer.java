@@ -203,23 +203,22 @@ public final class WebApiServer {
             WebSupport.success(exchange, 200, message("会话撤销已调度"));
             return;
         }
+        boolean knownAction = "password-reset".equals(action) || "unbind-email".equals(action)
+                || "unbind-qq".equals(action) || "disable-2fa".equals(action);
+        if (!knownAction) { WebSupport.error(exchange, 404, "接口不存在", requestId); return; }
+        // 先校验方法，避免对非 POST 请求读取/校验请求体并返回误导性的 400。
+        require(method, "POST");
         JsonObject body = WebSupport.body(exchange);
         checkRevision(data, body);
         AdminService.OperationResult result;
         if ("password-reset".equals(action)) {
-            require(method, "POST");
             result = WebSupport.await(plugin.getAdminService().resetPassword(actor, uuid, data.getRevision()));
         } else if ("unbind-email".equals(action)) {
-            require(method, "POST");
             result = WebSupport.await(plugin.getAdminService().unbindEmail(actor, uuid, data.getRevision()));
         } else if ("unbind-qq".equals(action)) {
-            require(method, "POST");
             result = WebSupport.await(plugin.getAdminService().unbindQQ(actor, uuid, data.getRevision()));
-        } else if ("disable-2fa".equals(action)) {
-            require(method, "POST");
-            result = WebSupport.await(plugin.getAdminService().disableTotp(actor, uuid, data.getRevision()));
         } else {
-            WebSupport.error(exchange, 404, "接口不存在", requestId); return;
+            result = WebSupport.await(plugin.getAdminService().disableTotp(actor, uuid, data.getRevision()));
         }
         if (result == null) throw new IOException("管理服务无响应");
         if (!result.isSuccess()) throw new WebSupport.RequestException(409, result.getMessage());

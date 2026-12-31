@@ -142,12 +142,35 @@ public final class CommandHandler implements CommandExecutor {
         if (!admin(sender)) return true;
         if (args.length != 1) { sender.sendMessage(plugin.getConfigManager().msg("misc.usage-regdel")); return true; }
         plugin.getAsyncExecutor().database(() -> plugin.getDatabaseManager().findPlayerByName(args[0]))
-                .thenAccept(data -> {
-                    if (data == null) sender.sendMessage(plugin.getConfigManager().msg("error.player-not-found"));
-                    else plugin.getAdminService().delete(sender.getName(), data.getUuid(), data.getRevision()).thenAccept(result ->
-                            sender.sendMessage(plugin.getConfigManager().getPrefix() + result.getMessage()));
+                .thenCompose(data -> data == null
+                        ? java.util.concurrent.CompletableFuture.completedFuture(
+                                (com.plux.login.auth.AdminService.OperationResult) null)
+                        : plugin.getAdminService().delete(sender.getName(), data.getUuid(), data.getRevision()))
+                .whenComplete((result, error) -> {
+                    String reply;
+                    if (error != null) {
+                        plugin.getLogger().warning("删除注册数据失败: " + error.getMessage());
+                        reply = plugin.getConfigManager().getPrefix()
+                                + plugin.getConfigManager().msg("error.database-error");
+                    } else if (result == null) {
+                        reply = plugin.getConfigManager().getPrefix()
+                                + plugin.getConfigManager().msg("error.player-not-found");
+                    } else {
+                        reply = plugin.getConfigManager().getPrefix() + result.getMessage();
+                    }
+                    reply(sender, reply);
                 });
         return true;
+    }
+
+    /** 异步结果必须回到发送者自己的线程再输出，避免跨线程操作 Player/命令发送者。 */
+    private void reply(CommandSender sender, String message) {
+        if (sender instanceof Player) {
+            Player player = (Player) sender;
+            plugin.getPlatformScheduler().runAtPlayer(player, () -> player.sendMessage(message));
+        } else {
+            plugin.getPlatformScheduler().runGlobal(() -> sender.sendMessage(message));
+        }
     }
 
     private boolean main(CommandSender sender, String[] args) {
@@ -177,13 +200,13 @@ public final class CommandHandler implements CommandExecutor {
                 new ImportCommandHandler(plugin).execute(sender, args); break;
             case "console":
                 if (!(sender instanceof ConsoleCommandSender)) { sender.sendMessage("只能从服务端控制台执行"); return true; }
-                if (args.length >= 2 && "setup".equalsIgnoreCase(args[1])) {
+                if (args.length >= 2 && ("setup".equalsIgnoreCase(args[1]) || "reset-password".equalsIgnoreCase(args[1]))) {
                     String password = LocalWebConsole.resetAdminPassword(plugin);
                     sender.sendMessage("[PluxLogin] 本地控制台管理员: admin");
                     sender.sendMessage("[PluxLogin] 一次性初始密码: " + password);
                     sender.sendMessage("[PluxLogin] 首次登录后请立即修改；地址: http://127.0.0.1:"
                             + plugin.getConfigManager().getConsolePort());
-                } else sender.sendMessage("用法: /pluxlogin console setup");
+                } else sender.sendMessage("用法: /pluxlogin console <setup|reset-password>");
                 break;
             default: sender.sendMessage(plugin.getConfigManager().msg("error.unknown-subcommand"));
         }
@@ -192,7 +215,7 @@ public final class CommandHandler implements CommandExecutor {
 
     private void help(CommandSender sender) {
         String[] lines = {
-                "&6========== PluxLogin 2.1.0 ==========",
+                "&6========== PluxLogin v" + plugin.getVersion() + " ==========",
                 "&a/login <密码> &7登录 &8| &a/register <密码> <确认> &7注册",
                 "&a/captcha <验证码> &7注册验证码 &8| &a/logout &7登出",
                 "&a/mail <邮箱> /mailc <码> &7邮箱绑定",

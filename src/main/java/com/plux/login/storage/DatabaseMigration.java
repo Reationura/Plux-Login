@@ -155,6 +155,13 @@ public final class DatabaseMigration {
         long changed = 0L;
         try {
             total = count(connection, "SELECT COUNT(*) FROM players");
+            // 已迁移且无明文的数据库跳过全表重写：仍做有界解密抽样来确认密钥有效，
+            // 这样既保留启动期的密钥校验语义，又避免每次开服都产生 O(n) 的 UPDATE。
+            if (isFullyMigrated(connection) && plaintextRows(connection) == 0L) {
+                verifySampleDecrypt(connection);
+                connection.commit();
+                return new MigrationResult(total, 0L, 0L, 0L, 0L);
+            }
             Map<String, UUID> emailOwners = new HashMap<>();
             Map<String, UUID> qqOwners = new HashMap<>();
             Set<String> duplicateEmails = new HashSet<>();
@@ -196,10 +203,7 @@ public final class DatabaseMigration {
             if (processed != total || count(connection, "SELECT COUNT(*) FROM players") != total) {
                 throw new SQLException("Player count changed during field migration");
             }
-            long plaintext = count(connection, "SELECT COUNT(*) FROM players WHERE "
-                    + "(email IS NOT NULL AND email <> '' AND email NOT LIKE 'PLX1:%') OR "
-                    + "(qq IS NOT NULL AND qq <> '' AND qq NOT LIKE 'PLX1:%') OR "
-                    + "(totp_secret IS NOT NULL AND totp_secret <> '' AND totp_secret NOT LIKE 'PLX1:%')");
+            long plaintext = plaintextRows(connection);
             if (plaintext != 0L) {
                 throw new SQLException("Field migration verification found " + plaintext + " plaintext rows");
             }
@@ -319,6 +323,50 @@ public final class DatabaseMigration {
             }
         }
         return rows;
+    }
+
+    private String readMetadata(Connection connection, String key) throws SQLException {
+        try (PreparedStatement statement = prepare(connection,
+                "SELECT meta_value FROM schema_meta WHERE meta_key = ?")) {
+            statement.setString(1, key);
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next() ? result.getString(1) : null;
+            }
+        }
+    }
+
+    private boolean isFullyMigrated(Connection connection) throws SQLException {
+        return "2".equals(readMetadata(connection, "schema_version"))
+                && "1".equals(readMetadata(connection, "field_encryption_version"));
+    }
+
+    private long plaintextRows(Connection connection) throws SQLException {
+        return count(connection, "SELECT COUNT(*) FROM players WHERE "
+                + "(email IS NOT NULL AND email <> '' AND email NOT LIKE 'PLX1:%') OR "
+                + "(qq IS NOT NULL AND qq <> '' AND qq NOT LIKE 'PLX1:%') OR "
+                + "(totp_secret IS NOT NULL AND totp_secret <> '' AND totp_secret NOT LIKE 'PLX1:%')");
+    }
+
+    /** 抽样解密已迁移数据以确认当前密钥仍有效；失败会抛出并中止启动。 */
+    private void verifySampleDecrypt(Connection connection) throws SQLException {
+        String sql = "SELECT uuid, email, qq, totp_secret FROM players WHERE "
+                + "(email IS NOT NULL AND email <> '') OR (qq IS NOT NULL AND qq <> '') "
+                + "OR (totp_secret IS NOT NULL AND totp_secret <> '') LIMIT 32";
+        try (PreparedStatement statement = prepare(connection, sql);
+             ResultSet result = statement.executeQuery()) {
+            while (result.next()) {
+                UUID uuid = UUID.fromString(result.getString("uuid"));
+                decryptIfEncrypted(uuid, "email", result.getString("email"));
+                decryptIfEncrypted(uuid, "qq", result.getString("qq"));
+                decryptIfEncrypted(uuid, "totp_secret", result.getString("totp_secret"));
+            }
+        } catch (RuntimeException error) {
+            throw new SQLException("已迁移数据无法用当前密钥解密，请检查 security/keys.yml 是否与数据库匹配", error);
+        }
+    }
+
+    private void decryptIfEncrypted(UUID uuid, String field, String value) {
+        if (value != null && encryption.isEncrypted(value)) encryption.decrypt(uuid, field, value);
     }
 
     private long count(Connection connection, String sql) throws SQLException {

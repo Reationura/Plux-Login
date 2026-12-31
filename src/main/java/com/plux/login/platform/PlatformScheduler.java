@@ -1,6 +1,7 @@
 package com.plux.login.platform;
 
 import java.lang.reflect.Method;
+import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -44,8 +45,10 @@ public final class PlatformScheduler {
         if (!folia) return new BukkitHandle(Bukkit.getScheduler().runTaskLater(plugin, task, Math.max(1L, ticks)));
         try {
             Object scheduler = Bukkit.class.getMethod("getGlobalRegionScheduler").invoke(null);
-            Method method = scheduler.getClass().getMethod("runDelayed", Plugin.class, Runnable.class, long.class);
-            return new ReflectiveHandle(method.invoke(scheduler, plugin, task, Math.max(1L, ticks)));
+            // Folia 的 GlobalRegionScheduler#runDelayed 接收 Consumer<ScheduledTask> 而非 Runnable。
+            Consumer<Object> consumer = ignored -> task.run();
+            Method method = scheduler.getClass().getMethod("runDelayed", Plugin.class, Consumer.class, long.class);
+            return new ReflectiveHandle(method.invoke(scheduler, plugin, consumer, Math.max(1L, ticks)));
         } catch (Throwable error) {
             throw new IllegalStateException("无法调度 Folia 延迟任务", error);
         }

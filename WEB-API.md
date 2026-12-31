@@ -1,6 +1,6 @@
-# PluxLogin 2.1.0 Web API 使用教程
+# PluxLogin 2.1.1 Web API 使用教程
 
-> 版本：v1 | 更新日期：2026-11-26 | 兼容 PluxLogin ≥ 2.1.0
+> 版本：v1 | 更新日期：2026-12-06 | 兼容 PluxLogin ≥ 2.1.0
 
 ---
 
@@ -62,7 +62,7 @@ curl -H "Authorization: Bearer YOUR_SECRET" http://127.0.0.1:8701/api/v1/status
 {
   "success": true,
   "data": {
-    "pluginVersion": "2.1.0",
+    "pluginVersion": "2.1.1",
     "databaseType": "SQLite",
     "playersRegistered": 42,
     "encryption": "AES-256-GCM",

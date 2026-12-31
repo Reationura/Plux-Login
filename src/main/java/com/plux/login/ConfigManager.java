@@ -346,6 +346,8 @@ public class ConfigManager {
     private boolean mergeMissing(FileConfiguration defaults, FileConfiguration target) {
         boolean changed = false;
         for (String path : defaults.getKeys(true)) {
+            // 只写叶子键；配置节由 set() 自动创建，避免把来源文件的 ConfigurationSection 对象存入用户配置。
+            if (defaults.isConfigurationSection(path)) continue;
             if (!target.contains(path)) {
                 target.set(path, defaults.get(path));
                 changed = true;
@@ -447,9 +449,6 @@ public class ConfigManager {
             throw new InvalidConfigurationException("storage.mysql.min-idle 不能小于 0");
         }
         int bcryptCost = settings.getInt("password-policy.bcrypt-cost");
-        if (bcryptCost < 4 || bcryptCost > 31) {
-            throw new InvalidConfigurationException("password-policy.bcrypt-cost 必须在 4-31 之间");
-        }
         int min = settings.getInt("password-policy.min-length");
         int max = settings.getInt("password-policy.max-length");
         if (min < 1 || max < min) {

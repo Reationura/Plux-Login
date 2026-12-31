@@ -89,6 +89,7 @@ error:
   password-hash-error: "&c| &c密码数据无法校验，请联系管理员。"
   reload-failed: "&c| &c配置重载失败，请查看控制台日志。"
   unknown-subcommand: "&c| &c未知子命令，请使用 /pluxlogin 查看帮助。"
+  data-changed: "&c| &c您的账号数据已被其他操作修改，请重新登录后再试。"
 
 security:
   invalid-session: "&c| &c登录状态已失效，请重新登录。"

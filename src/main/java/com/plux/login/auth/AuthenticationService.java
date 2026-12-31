@@ -28,6 +28,7 @@ public final class AuthenticationService {
     private final Map<UUID, Long> joinTimes = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> fastJoins = new ConcurrentHashMap<>();
     private final Map<UUID, Long> tempBans = new ConcurrentHashMap<>();
+    private final java.util.Set<UUID> resetRequests = ConcurrentHashMap.newKeySet();
 
     public AuthenticationService(PluxLogin plugin) {
         this.plugin = plugin;
@@ -112,6 +113,11 @@ public final class AuthenticationService {
         totpFailures.remove(uuid);
         pendingTotp.remove(uuid);
         pendingResets.remove(uuid);
+        // 会话级计数与快速重入状态随退出清理，避免长期运行的服务器上 Map 无限增长。
+        kickCounts.remove(uuid);
+        joinTimes.remove(uuid);
+        fastJoins.remove(uuid);
+        resetRequests.remove(uuid);
     }
 
     public void captcha(Player player, String input) {
@@ -363,15 +369,31 @@ public final class AuthenticationService {
 
     public void requestPasswordReset(Player player, String type) {
         UUID uuid = player.getUniqueId();
+        boolean email = "email".equals(type);
+        if (email && !plugin.getConfigManager().isEmailEnabled()) { send(player, "email.disabled"); return; }
+        if (!email && !plugin.getConfigManager().isQQEnabled()) { send(player, "qq.disabled"); return; }
+        long cooldownMillis = Math.max(1L,
+                (email ? plugin.getConfigManager().getEmailCooldown()
+                        : plugin.getConfigManager().getQQCooldown()) * 1000L);
         PendingReset previous = pendingResets.get(uuid);
-        if (previous != null && System.currentTimeMillis() - previous.createdAt < 60_000L) {
-            send(player, "global.cooldown"); return;
+        if (previous != null) {
+            long elapsed = System.currentTimeMillis() - previous.createdAt;
+            if (elapsed < cooldownMillis) {
+                int remaining = (int) Math.max(1L, (cooldownMillis - elapsed + 999L) / 1000L);
+                player.sendMessage(prefix() + (email
+                        ? plugin.getConfigManager().getEmailCooldownMessage(remaining)
+                        : plugin.getConfigManager().getQQCooldownMessage(remaining)));
+                return;
+            }
+            pendingResets.remove(uuid, previous);
         }
+        // 同一玩家同一时间只允许一个找回请求，避免并发请求重复发送验证码邮件。
+        if (!resetRequests.add(uuid)) { send(player, "error.service-busy"); return; }
         executor.database(() -> database.findPlayer(uuid)).thenCompose(data -> {
             if (data == null) throw new IllegalStateException("not-registered");
-            String target = "email".equals(type) ? data.getEmail() : data.getQq();
+            String target = email ? data.getEmail() : data.getQq();
             if (target == null || target.isEmpty()) throw new IllegalStateException("no-binding");
-            String recipient = "email".equals(type) ? target : target + "@" + plugin.getConfigManager().getQQEmailDomain();
+            String recipient = email ? target : target + "@" + plugin.getConfigManager().getQQEmailDomain();
             String code = com.plux.login.Utils.generateCode(6);
             PendingReset pending = new PendingReset(type, digest(uuid, code), data.getPasswordHash(), data.getCredentialVersion());
             pendingResets.put(uuid, pending);
@@ -381,20 +403,24 @@ public final class AuthenticationService {
                         if (!sent) pendingResets.remove(uuid, pending);
                         return sent;
                     });
-        }).whenComplete((sent, error) -> plugin.getPlatformScheduler().runAtPlayer(player, () -> {
-            if (!player.isOnline()) return;
-            if (error != null) {
-                String reason = root(error).getMessage();
-                if ("no-binding".equals(reason))
-                    player.sendMessage(prefix() + plugin.getConfigManager().getPasswordResetNoBindingMessage(type));
-                else if ("not-registered".equals(reason)) send(player, "login.not-registered");
-                else if (root(error) instanceof AsyncDatabaseExecutor.BusyException) send(player, "error.service-busy");
+        }).whenComplete((sent, error) -> {
+            resetRequests.remove(uuid);
+            plugin.getPlatformScheduler().runAtPlayer(player, () -> {
+                if (!player.isOnline()) return;
+                if (error != null) {
+                    Throwable cause = root(error);
+                    String reason = cause.getMessage();
+                    if ("no-binding".equals(reason))
+                        player.sendMessage(prefix() + plugin.getConfigManager().getPasswordResetNoBindingMessage(type));
+                    else if ("not-registered".equals(reason)) send(player, "login.not-registered");
+                    else if (cause instanceof AsyncDatabaseExecutor.BusyException) send(player, "error.service-busy");
+                    else send(player, "error.email-error");
+                }
+                else if (Boolean.TRUE.equals(sent)) send(player, email
+                        ? "password-reset.email-code-sent" : "password-reset.qq-code-sent");
                 else send(player, "error.email-error");
-            }
-            else if (Boolean.TRUE.equals(sent)) send(player, "email".equals(type)
-                    ? "password-reset.email-code-sent" : "password-reset.qq-code-sent");
-            else send(player, "error.email-error");
-        }));
+            });
+        });
     }
 
     public void resetPassword(Player player, String code, String password, String confirmation) {
@@ -482,19 +508,22 @@ public final class AuthenticationService {
         UUID uuid = player.getUniqueId();
         long epoch = session.getEpoch();
         executor.database(() -> database.findPlayer(uuid)).thenCompose(data -> {
-            if (data == null || data.getTotpSecret() == null || data.getTotpSecret().isEmpty())
-                return CompletableFuture.completedFuture(false);
-            return executor.password(() -> plugin.getPasswordService().verify(password, data.getPasswordHash())
-                            .isSuccess() && plugin.getTOTPManager().verifyTOTP(data.getTotpSecret(), code))
+            if (data == null || !data.is2FAEnabled())
+                return CompletableFuture.completedFuture(DisableResult.NOT_ENABLED);
+            return executor.password(() -> plugin.getPasswordService().verify(password, data.getPasswordHash()).isSuccess()
+                            && plugin.getTOTPManager().verifyTOTP(data.getTotpSecret(), code))
                     .thenCompose(valid -> valid
                             ? executor.database(() -> database.updateTotpSecretStrict(uuid, null, data.getRevision()))
-                            : CompletableFuture.completedFuture(false));
-        }).whenComplete((updated, error) -> plugin.getPlatformScheduler().runAtPlayer(player, () -> {
-                    if (!isCurrent(player, session, epoch)) return;
-                    if (error != null) send(player, "error.database-error");
-                    else if (Boolean.TRUE.equals(updated)) send(player, "totp.disabled");
-                    else send(player, "totp.verify-failed");
-                }));
+                                    .thenApply(ok -> ok ? DisableResult.SUCCESS : DisableResult.CONFLICT)
+                            : CompletableFuture.completedFuture(DisableResult.INVALID));
+        }).whenComplete((result, error) -> plugin.getPlatformScheduler().runAtPlayer(player, () -> {
+            if (!isCurrent(player, session, epoch)) return;
+            if (error != null) send(player, "error.database-error");
+            else if (result == DisableResult.SUCCESS) { clearTemporaryState(uuid); send(player, "totp.disabled"); }
+            else if (result == DisableResult.NOT_ENABLED) send(player, "totp.not-enabled");
+            else if (result == DisableResult.CONFLICT) send(player, "error.data-changed");
+            else send(player, "totp.verify-failed");
+        }));
     }
 
     public void confirmTotp(Player player, String code) {
@@ -634,6 +663,8 @@ public final class AuthenticationService {
     }
 
     private enum ResetResult { SUCCESS, WRONG_CODE, CONFLICT }
+
+    private enum DisableResult { SUCCESS, NOT_ENABLED, CONFLICT, INVALID }
 
     private static final class PendingTotp {
         private final String secret;
