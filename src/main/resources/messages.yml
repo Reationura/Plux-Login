@@ -1,0 +1,268 @@
+prefix: ""
+
+login:
+  success: "&a| &a登录成功！"
+  wrong-password: "&c| &c密码错误！还有 {remaining} 次机会！"
+  not-registered: "&c| &c您还没有注册，请先注册。"
+  already-logged-in: "&a| &a您已经登录了。"
+  auto-login: "&a| &a自动登录成功！"
+  need-login: "&e| &e请使用 /login <密码> 进行登录。"
+  timeout-kick: "&c| &c登录超时！请在限定时间内完成登录。"
+  max-wrong-kick: "&c| &c密码错误次数过多！"
+  logout-success: "&a| &a已成功登出！请重新登录。"
+  fast-join-kick: "&c| &c您加入服务器的速度过快，已被临时封禁1分钟！"
+  temp-ban-kick: "&c| &c您加入服务器的速度过快，请在 {time} 秒后再尝试加入！"
+
+register:
+  success: "&a| &a注册成功！已自动登录。"
+  password-mismatch: "&c| &c两次输入的密码不一致！"
+  password-too-short: "&c| &c密码长度不能少于 {min} 位！"
+  password-too-long: "&c| &c密码长度不能超过 {max} 位！"
+  password-invalid: "&c| &c密码只能包含 0-9, A-Z, a-z, -, _！"
+  already-registered: "&c| &c您已经注册过了！"
+  need-captcha: "&e| &e请先使用 /captcha <验证码> 验证验证码！"
+  captcha-wrong: "&c| &c验证码错误！"
+  captcha-expired: "&c| &c验证码已过期！"
+  timeout-kick: "&c| &c注册超时！请在限定时间内完成注册。"
+  captcha-message: "&e| &e您的验证码是: &6&l{captcha} &e- 请使用 /captcha {captcha}"
+  need-register: "&e| &e请使用 /register <密码> <重复密码> 注册账号。"
+
+captcha:
+  message: "&e| &e请输入验证码: &6{code}"
+  prompt: "&e| &e请使用 /captcha <验证码> 进行验证。"
+  success: "&a| &a验证码验证成功！请使用 /register <密码> <重复密码> 进行注册。"
+
+email:
+  bind-success: "&a| &a邮箱绑定成功！"
+  bind-failed: "&c| &c邮箱绑定失败！"
+  disabled: "&c| &c邮箱绑定功能当前未启用。"
+  already-bound: "&c| &c该邮箱已经绑定了！"
+  code-sent: "&a| &a验证码已发送到您的邮箱，请在5分钟内完成验证。"
+  code-wrong: "&c| &c验证码错误！"
+  code-expired: "&c| &c验证码已过期！"
+  cooldown: "&c| &c请等待 {time} 秒后再发送验证码。"
+  need-verify: "&e| &e请使用 /mailc <验证码> 验证邮箱。"
+  not-bound: "&c| &c您还没有绑定邮箱！"
+  invalid: "&c| &c请输入有效的邮箱地址。"
+  no-pending: "&c| &c您没有待验证的邮箱绑定请求。"
+
+qq:
+  bind-success: "&a| &aQQ绑定成功！"
+  bind-failed: "&c| &cQQ绑定失败！"
+  disabled: "&c| &cQQ绑定功能当前未启用。"
+  already-bound: "&c| &c该QQ已经绑定了！"
+  code-sent: "&a| &a验证码已发送到您的QQ邮箱，请在5分钟内完成验证。"
+  code-wrong: "&c| &c验证码错误！"
+  code-expired: "&c| &c验证码已过期！"
+  cooldown: "&c| &c请等待 {time} 秒后再发送验证码。"
+  need-verify: "&e| &e请使用 /qqc <验证码> 验证QQ。"
+  not-bound: "&c| &c您还没有绑定QQ！"
+  invalid: "&c| &c请输入有效的QQ号！"
+  no-pending: "&c| &c您没有待验证的QQ绑定请求。"
+
+restrictions:
+  chat-denied: "&c| &c请先登录后再发送消息！"
+  command-denied: "&c| &c请先登录后再使用指令！"
+  move-denied: "&c| &c请先登录后再移动！"
+  interact-denied: "&c| &c请先登录后再进行交互！"
+  break-denied: "&c| &c请先登录后再破坏方块！"
+  place-denied: "&c| &c请先登录后再放置方块！"
+  damage-denied: "&c| &c请先登录！"
+  inventory-denied: "&c| &c请先登录后再打开背包！"
+
+error:
+  database-error: "&c| &c数据库错误，请联系管理员。"
+  email-error: "&c| &c邮件发送失败，请联系管理员。"
+  unknown-error: "&c| &c发生未知错误，请联系管理员。"
+  player-only: "&c| &c此命令只能由玩家执行。"
+  need-login-first: "&c| &c请先完成登录或注册。"
+  no-permission: "&c| &c您没有权限执行此命令！"
+  player-not-found: "&c| &c未找到该玩家！"
+  security-error: "&c| &c安全校验失败，请重新登录后再试。"
+  service-busy: "&c| &c服务当前繁忙，请稍后再试。"
+  rate-limited: "&c| &c请求过于频繁，请稍后再试。"
+  invalid-request: "&c| &c请求参数无效。"
+  invalid-state: "&c| &c当前认证状态无效，请重新进入服务器后再试。"
+  unauthorized: "&c| &c身份验证失败。"
+  forbidden: "&c| &c当前操作已被拒绝。"
+  invalid-session: "&c| &c会话无效或已过期，请重新登录。"
+  password-hash-error: "&c| &c密码数据无法校验，请联系管理员。"
+  reload-failed: "&c| &c配置重载失败，请查看控制台日志。"
+  unknown-subcommand: "&c| &c未知子命令，请使用 /pluxlogin 查看帮助。"
+  data-changed: "&c| &c您的账号数据已被其他操作修改，请重新登录后再试。"
+
+security:
+  invalid-session: "&c| &c登录状态已失效，请重新登录。"
+  session-expired: "&c| &c会话已过期，请重新登录。"
+  too-many-attempts: "&c| &c尝试次数过多，请稍后再试。"
+  suspicious-activity: "&c| &c检测到异常操作，本次请求已取消。"
+
+password-reset:
+  email-code-sent: "&a| &a验证码已发送到您的绑定邮箱，请在5分钟内完成验证。"
+  qq-code-sent: "&a| &a验证码已发送到您的绑定QQ邮箱，请在5分钟内完成验证。"
+  verify-success: "&a| &a验证成功！请使用 /register <密码> <重复密码> 重新设置密码。"
+  no-binding: "&c| &c您没有绑定{method}，无法使用此功能！"
+  invalid-method: "&c| &c无效的验证方式！"
+  success: "&a| &a密码重置成功，请使用新密码登录。"
+  failed: "&c| &c密码重置失败，请稍后重试。"
+  code-wrong: "&c| &c重置验证码错误！"
+  code-expired: "&c| &c重置验证码已过期，请重新获取。"
+  invalid-code: "&c| &c重置验证码无效或已过期，请重新获取。"
+  cooldown: "&c| &c请等待 {time} 秒后再重置密码。"
+
+change-password:
+  success: "&a| &a密码修改成功！请使用新密码重新登录。"
+  wrong-old-password: "&c| &c原密码错误！"
+  same-password: "&c| &c新密码不能与旧密码相同！"
+  need-login: "&c| &c请先登录后再修改密码！"
+
+change-email:
+  success: "&a| &a邮箱修改成功！"
+  wrong-old-email: "&c| &c原邮箱错误！"
+  code-sent: "&a| &a验证码已发送到新邮箱，请在5分钟内完成验证。"
+  verify-success: "&a| &a验证成功！邮箱已更改为 {email}"
+  same-email: "&c| &c新邮箱不能与旧邮箱相同！"
+  need-login: "&c| &c请先登录后再修改邮箱！"
+  need-verify-first: "&c| &c请先验证新邮箱！"
+
+change-qq:
+  success: "&a| &aQQ修改成功！"
+  wrong-old-qq: "&c| &c原QQ号错误！"
+  code-sent: "&a| &a验证码已发送到新QQ邮箱，请在5分钟内完成验证。"
+  verify-success: "&a| &a验证成功！QQ已更改为 {qq}"
+  same-qq: "&c| &c新QQ号不能与旧QQ号相同！"
+  need-login: "&c| &c请先登录后再修改QQ！"
+  need-verify-first: "&c| &c请先验证新QQ！"
+
+main-command:
+  help-header: "&6============ PluxLogin 命令帮助 ============"
+  help-footer: "&6========================================="
+  help-login: "&e/login <密码> &7- 登录服务器"
+  help-register: "&e/register <密码> <重复密码> &7- 注册账号"
+  help-captcha: "&e/captcha <验证码> &7- 验证验证码"
+  help-mail: "&e/mail <邮箱> &7- 绑定邮箱"
+  help-mailc: "&e/mailc <验证码> &7- 验证邮箱"
+  help-qq: "&e/qq <QQ号> &7- 绑定QQ"
+  help-qqc: "&e/qqc <验证码> &7- 验证QQ"
+  help-logout: "&e/logout &7- 登出服务器"
+  help-changepass: "&e/changepass <原密码> <新密码> &7- 修改密码"
+  help-changemail: "&e/changemail <原邮箱> <新邮箱> &7- 修改邮箱"
+  help-changeqq: "&e/changeqq <原QQ> <新QQ> &7- 修改QQ"
+  help-mailzhpass: "&e/mailzhpass &7- 通过邮箱重置密码"
+  help-qqzhpass: "&e/qqzhpass &7- 通过QQ重置密码"
+  help-regdel: "&e/regdel <玩家> &7- 删除玩家注册(管理员)"
+  help-reload: "&e/pluxlogin reload &7- 重载配置(管理员)"
+  help-update: "&e/pluxlogin update &7- 检查更新(管理员)"
+  help-version: "&e/pluxlogin version &7- 查看版本"
+  reload-success: "&a| &a配置重载成功！"
+  reload-failed: "&c| &c配置校验失败，已保留重载前的有效配置。"
+  update-checking: "&e| &e正在检查更新..."
+  update-check-complete: "&a| &a更新检查完成！"
+  version: |-
+    &6PluxLogin-&ev{version}
+    &aPowered by ya_xzer21145
+
+misc:
+  usage-login: "&e| &e用法: /login <密码>"
+  usage-register: "&e| &e用法: /register <密码> <重复密码>"
+  usage-captcha: "&e| &e用法: /captcha <验证码>"
+  usage-mail: "&e| &e用法: /mail <邮箱>"
+  usage-mailc: "&e| &e用法: /mailc <验证码>"
+  usage-qq: "&e| &e用法: /qq <QQ号>"
+  usage-qqc: "&e| &e用法: /qqc <验证码>"
+  usage-logout: "&e| &e用法: /logout"
+  usage-regdel: "&e| &e用法: /regdel <玩家>"
+  usage-mailzhpass: "&e| &e用法: /mailzhpass"
+  usage-qqzhpass: "&e| &e用法: /qqzhpass"
+  usage-changepass: "&e| &e用法: /changepass <原密码> <新密码>"
+  usage-changemail: "&e| &e用法: /changemail <原邮箱> <新邮箱>"
+  usage-changeqq: "&e| &e用法: /changeqq <原QQ> <新QQ>"
+  usage-resetpass: "&e| &e用法: /resetpass <玩家> <新密码>"
+
+admin:
+  regdel-success: "&a| &a已成功删除玩家 {player} 的注册信息！"
+  regdel-failed: "&c| &c删除玩家注册信息失败！"
+  reset-password-success: "&a| &a已重置玩家 {player} 的密码。"
+  reset-password-failed: "&c| &c重置玩家 {player} 的密码失败。"
+  reload-failed: "&c| &c配置重载失败，请查看控制台日志。"
+  operation-success: "&a| &a管理操作已完成。"
+  operation-failed: "&c| &c管理操作失败，请查看控制台日志。"
+  account-deleted: "&c| &c您的注册信息已被管理员删除，请重新注册。"
+  force-logout: "&e| &e管理员已要求您重新登录。"
+
+totp:
+  feature-disabled: "&c| &c2FA 功能当前未启用，已有 2FA 账号仍需正常完成验证。"
+  enabled: "&a| &a2FA已启用！请扫描下方二维码绑定您的认证器应用："
+  disabled: "&a| &a2FA已关闭！"
+  qr-code: "&e| &e二维码链接: &6{url}"
+  otpauth: "&e| &e认证器绑定链接: &6{url}"
+  setup-pending: "&e| &e已生成新的2FA绑定信息，请使用 /2fac <验证码> 完成验证。"
+  code-sent: "&a| &a验证码已生成，请在认证器应用中查看。"
+  code-wrong: "&c| &c验证码错误！"
+  code-expired: "&c| &c验证码已过期！"
+  cooldown: "&c| &c请等待 {time} 秒后再操作。"
+  need-verify: "&e| &e请使用 /2fac <验证码> 完成验证。"
+  already-enabled: "&c| &c您已经启用了2FA！"
+  not-enabled: "&c| &c您还没有启用2FA！"
+  need-login: "&c| &c请先登录后再操作！"
+  verify-success: "&a| &a2FA验证成功！"
+  verify-failed: "&c| &c2FA验证失败！"
+  usage: "&e| &e用法: /2fa <on|off>"
+  usage-c: "&e| &e用法: /2fac <验证码>"
+
+force-email:
+  required: "&e| &e本服务器要求绑定邮箱，请先完成邮箱绑定。"
+  prompt: "&e| &e请使用 /mail <邮箱> 绑定邮箱。"
+  kick-message: "&c| &c邮箱绑定超时，请重新进入服务器并完成绑定。"
+
+gui:
+  disabled: "&c| &c管理 GUI 当前未启用。"
+  opened: "&a| &a已打开管理界面。"
+  confirm: "&e| &e请在 {time} 秒内再次点击以确认操作。"
+  confirm-timeout: "&c| &c确认已超时，请重新操作。"
+  previous-page: "&e上一页"
+  next-page: "&e下一页"
+  close: "&c关闭"
+  no-players: "&7当前没有可显示的玩家。"
+  reload-success: "&a| &a配置已通过管理界面重载。"
+
+authme:
+  import-started: "&e| &e开始导入 AuthMe 数据，来源: {source}"
+  import-progress: "&e| &eAuthMe 导入进度: {current}/{total}"
+  import-complete: "&a| &aAuthMe 导入完成：成功 {imported}，跳过 {skipped}，失败 {failed}。"
+  import-failed: "&c| &cAuthMe 数据导入失败，请查看控制台日志。"
+  source-not-found: "&c| &c找不到 AuthMe 数据源: {source}"
+  unsupported-schema: "&c| &c不支持当前 AuthMe 数据结构。"
+  already-running: "&e| &e已有 AuthMe 导入任务正在运行。"
+
+api:
+  started: "&aPluxLogin API 已监听 {address}:{port}。"
+  start-failed: "&cPluxLogin API 启动失败: {error}"
+  stopped: "&ePluxLogin API 已停止。"
+  unauthorized: "身份验证失败。"
+  rate-limited: "请求过于频繁，请稍后重试。"
+
+console:
+  started: "&aPluxLogin Console 已监听 {address}:{port}。"
+  start-failed: "&cPluxLogin Console 启动失败: {error}"
+  stopped: "&ePluxLogin Console 已停止。"
+  disabled: "&c| &cConsole 当前未启用。"
+  login-success: "&a| &aConsole 登录成功。"
+  login-failed: "&c| &cConsole 登录失败。"
+  logout-success: "&a| &a已退出 Console。"
+  session-expired: "&c| &cConsole 会话已过期，请重新登录。"
+  unauthorized: "&c| &cConsole 身份验证失败。"
+  rate-limited: "&c| &cConsole 请求过于频繁，请稍后再试。"
+
+plugin:
+  enable:
+    message: |-
+      &6PluxLogin &fv{version} &7| &a认证服务已启用
+      &7存储: &f{storage} &8| &7数据库修订: &f{revision}
+      &7异步队列: &f{queue} &8| &7BCrypt 强度: &f{cost}
+      &7API: {api} &8| &7Console: {console}
+  disable:
+    message: "&6PluxLogin &7| &e认证服务已安全停止，后台资源已释放。"
+
+global:
+  cooldown: "&c| &c操作过于频繁，请等待 {time} 秒后再试。"

@@ -1,0 +1,7 @@
+# PluxLogin 游戏内管理界面
+config-version: 1
+title: "&6&lPluxLogin 管理面板"
+# 必须为 9 的倍数，范围 9-54。
+page-size: 27
+# 危险操作确认的等待时间（秒）。
+confirm-timeout-seconds: 15

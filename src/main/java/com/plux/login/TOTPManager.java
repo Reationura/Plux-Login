@@ -1,12 +1,18 @@
 package com.plux.login;
 
+import com.plux.login.security.Base32;
+
+import java.io.UnsupportedEncodingException;
+import java.net.URLEncoder;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.util.Locale;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import java.util.Base64;
 
 public class TOTPManager {
     private static final int TOTP_LENGTH = 6;
@@ -17,14 +23,14 @@ public class TOTPManager {
         SecureRandom random = new SecureRandom();
         byte[] secret = new byte[20];
         random.nextBytes(secret);
-        return Base64.getEncoder().encodeToString(secret);
+        return Base32.encode(secret);
     }
 
     public String generateQRCodeURL(String playerName, String secret, String issuer) {
-        String label = playerName;
-        String parameters = String.format("secret=%s&issuer=%s", secret, issuer);
-        String otpAuth = "otpauth://totp/" + label + "?" + parameters;
-        return "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=" + otpAuth;
+        String label = urlEncode(playerName == null ? "" : playerName);
+        String parameters = "secret=" + urlEncode(secret == null ? "" : secret)
+                + "&issuer=" + urlEncode(issuer == null ? "" : issuer);
+        return "otpauth://totp/" + label + "?" + parameters;
     }
 
     public String generateTOTP(String secret) {
@@ -32,45 +38,84 @@ public class TOTPManager {
     }
 
     public String generateTOTP(String secret, long timestamp) {
-        long timeCounter = timestamp / TIME_STEP;
-        byte[] secretBytes = Base64.getDecoder().decode(secret);
+        byte[] secretBytes = Base32.decode(secret);
+        if (secretBytes.length == 0) {
+            throw new IllegalArgumentException("secret must not be empty");
+        }
+        long timeCounter = Math.floorDiv(timestamp, TIME_STEP);
         byte[] timeBytes = ByteBuffer.allocate(8).putLong(timeCounter).array();
-        
+
         try {
-            Mac hmac = Mac.getInstance(HMAC_ALGORITHM);
-            SecretKeySpec keySpec = new SecretKeySpec(secretBytes, HMAC_ALGORITHM);
-            hmac.init(keySpec);
-            byte[] hmacResult = hmac.doFinal(timeBytes);
-            
+            byte[] hmacResult = hmac(secretBytes, timeBytes);
             int offset = hmacResult[hmacResult.length - 1] & 0x0F;
             int binary = ((hmacResult[offset] & 0x7F) << 24) |
                          ((hmacResult[offset + 1] & 0xFF) << 16) |
                          ((hmacResult[offset + 2] & 0xFF) << 8) |
                          (hmacResult[offset + 3] & 0xFF);
-            
-            String totp = String.valueOf(binary % 1000000);
-            while (totp.length() < TOTP_LENGTH) {
-                totp = "0" + totp;
-            }
-            return totp;
+            return String.format(Locale.ROOT, "%06d", binary % 1000000);
         } catch (NoSuchAlgorithmException | InvalidKeyException e) {
-            throw new RuntimeException("Failed to generate TOTP", e);
+            throw new IllegalStateException("Failed to generate TOTP", e);
+        }
+    }
+
+    public long verifyTOTPStep(String secret, String code, long timestamp) {
+        if (secret == null || code == null || code.length() != TOTP_LENGTH || !isAsciiDigits(code)) {
+            return -1L;
+        }
+        try {
+            long currentStep = Math.floorDiv(timestamp, TIME_STEP);
+            String currentCode = generateTOTP(secret, timestamp);
+            String previousCode = generateTOTP(secret, (currentStep - 1) * TIME_STEP);
+            String nextCode = generateTOTP(secret, (currentStep + 1) * TIME_STEP);
+            byte[] candidate = code.getBytes(StandardCharsets.US_ASCII);
+            boolean currentMatches = MessageDigest.isEqual(candidate,
+                    currentCode.getBytes(StandardCharsets.US_ASCII));
+            boolean previousMatches = MessageDigest.isEqual(candidate,
+                    previousCode.getBytes(StandardCharsets.US_ASCII));
+            boolean nextMatches = MessageDigest.isEqual(candidate,
+                    nextCode.getBytes(StandardCharsets.US_ASCII));
+            if (currentMatches) {
+                return currentStep;
+            }
+            if (previousMatches) {
+                return currentStep - 1;
+            }
+            if (nextMatches) {
+                return currentStep + 1;
+            }
+            return -1L;
+        } catch (RuntimeException e) {
+            return -1L;
         }
     }
 
     public boolean verifyTOTP(String secret, String code) {
-        if (code == null || code.length() != TOTP_LENGTH) {
-            return false;
+        return verifyTOTPStep(secret, code, System.currentTimeMillis()) >= 0;
+    }
+
+    private static byte[] hmac(byte[] secret, byte[] data)
+            throws NoSuchAlgorithmException, InvalidKeyException {
+        Mac hmac = Mac.getInstance(HMAC_ALGORITHM);
+        SecretKeySpec keySpec = new SecretKeySpec(secret, HMAC_ALGORITHM);
+        hmac.init(keySpec);
+        return hmac.doFinal(data);
+    }
+
+    private static boolean isAsciiDigits(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
         }
-        
-        String expectedCode = generateTOTP(secret);
-        if (expectedCode.equals(code)) {
-            return true;
+        return true;
+    }
+
+    private static String urlEncode(String value) {
+        try {
+            return URLEncoder.encode(value, "UTF-8").replace("+", "%20");
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException("UTF-8 is not available", e);
         }
-        
-        String previousCode = generateTOTP(secret, System.currentTimeMillis() - TIME_STEP);
-        String nextCode = generateTOTP(secret, System.currentTimeMillis() + TIME_STEP);
-        
-        return previousCode.equals(code) || nextCode.equals(code);
     }
 }
